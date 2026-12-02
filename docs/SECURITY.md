@@ -1,6 +1,6 @@
 # crewbus Security & Threat Model Reference
 
-> **Unified Documentation:** crewbus full interactive documentation with client-side search is available in [`documentation.html`](file:///C:/Users/Surface/Documents/crewbus/documentation.html).
+> **Unified Documentation:** crewbus full interactive documentation with client-side search is available in [`documentation.html`](../documentation.html).
 
 This document serves as the canonical technical reference for the crewbus security architecture, threat model, access control policies, and operational boundaries.
 
@@ -32,9 +32,9 @@ Every delivery channel (CLI `inbox`/`listen`, MCP `dm_inbox`, harness lifecycle 
 ## 3. Token-Bound Identity & Credential Lifecycle
 
 - **Hashed at Rest:** `agents/<name>.json` records `{tokenHash: sha256(salt + token), salt}`. Plaintext tokens are printed once at minting and never stored on disk.
-- **Issuance:** Minted upon explicit registration (`crewbus register <name>`) or first authenticated assignment.
+- **Issuance:** Minted upon explicit registration (`crewbus register --from <name>`) or first authenticated assignment.
 - **Rotation:** `crewbus token rotate --from <name>` invalidates the existing secret and prints a fresh token.
-- **Revocation:** `crewbus token revoke <name> --from orchestrator` permanently revokes credentials.
+- **Revocation:** `crewbus token revoke --from orchestrator --target <name>` permanently revokes credentials.
 - **Replication Hygiene:** Relay sync never replicates tokens, token hashes, or salts. Agent presence manifests synchronize metadata only.
 
 ---
@@ -48,8 +48,8 @@ Authorization (`authorize()`) is decoupled from token authentication (`checkToke
 | `send`, `inbox`, `ack`, `thread`, `gather` | Allowed | Allowed | Data plane |
 | `channel-post` | All channels | Member-scoped only (`grp-<name>`) | Scoped authorization |
 | `spawn`, `launch`, `respawn`, `pool`, `spawn-kill` | Allowed | **Blocked (403)** | Control plane |
-| `group manage`, `acl set`, `role-grant`, `prune` | Allowed | **Blocked (403)** | Control plane |
-| `relay pair issue`, `devices`, `revoke` | Allowed | **Blocked (403)** | Control plane |
+| `group create`, `group restrict`, `acl set`, `role-grant`, `prune` | Allowed | **Blocked (403)** | Control plane |
+| `relay pair`, `relay devices`, `relay revoke-device` | Allowed | **Blocked (403)** | Control plane |
 
 ---
 

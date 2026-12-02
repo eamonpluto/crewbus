@@ -1,6 +1,6 @@
 # crewbus Architecture Reference
 
-> **Unified Documentation:** crewbus full interactive documentation with client-side search is available in [`documentation.html`](file:///C:/Users/Surface/Documents/crewbus/documentation.html).
+> **Unified Documentation:** crewbus full interactive documentation with client-side search is available in [`documentation.html`](../documentation.html).
 
 This document serves as the canonical technical architectural reference for crewbus, consolidating control plane design, delivery mechanics, storage topology, multi-agent coordination, and high availability.
 
@@ -8,7 +8,7 @@ This document serves as the canonical technical architectural reference for crew
 
 ## 1. System Overview & Core Philosophy
 
-crewbus is a **zero-dependency, local-first direct messaging bus** for mixed-harness AI coding agents (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, and Qwen Code).
+crewbus is a **zero-dependency, local-first collaboration layer** for mixed-harness AI coding agents (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, and Qwen Code).
 
 - **No central server or daemon required:** On a single machine, coordination is mediated through a directory of atomic JSON files (`.crewbus/`).
 - **Single primitive:** Send an immutable message directly to another agent (`crewbus send --to <recipient>`).
@@ -25,7 +25,7 @@ Every board operates with a two-role security and operational hierarchy:
 1. **`orchestrator` (Single instance per board):**
    - Automatically bootstrapped on spawn/launch as the agent named `orchestrator`.
    - Credentials saved at `logs/orchestrator.token`.
-   - Authorized for control-plane RPCs: `launch`, `spawn`, `respawn`, `pool`, `spawn-kill`, `prune`, `group manage`, `pairing`.
+   - Authorized for control-plane RPCs: `launch`, `spawn`, `respawn`, `pool`, `spawn-kill`, `prune`, `group`, `relay pair`.
 2. **`worker` (Fleet instances):**
    - Every dynamically registered agent defaults to the `worker` role.
    - May send direct messages, read inboxes, post to authorized member channels (`grp-<group>`), record artifacts, and request approvals.
@@ -60,8 +60,8 @@ When workers run unattended long-duration tasks, they follow the poll ladder:
 crewbus inbox --from <you> --unacked --digest
 crewbus inbox --grep "<keyword>"
 crewbus inbox --priority high
-crewbus thread <brief-id>
-crewbus gather <brief-id>
+crewbus thread --id <msg-id>
+crewbus gather --batch <batch-id>
 ```
 - Workers mark progress with `[checkpoint]` log tags.
 - Asynchronous push notifications wake sleeping workers immediately without polling loops.
@@ -75,9 +75,9 @@ Harnesses periodically compact context windows during multi-hour runs. To preven
 
 ## 4. Workbenches, Groups & Channels
 
-- **Task-Scoped Groups:** Workforces are partitioned into groups (`crewbus group create <name> --members a,b,c`).
+- **Task-Scoped Groups:** Workforces are partitioned into groups (`crewbus group create <name> --add a,b,c`).
 - **Member-Scoped Channels (`grp-<name>`):** Workers may broadcast to channels corresponding to their group memberships. Orchestrators may broadcast globally.
-- **Artifacts & Compound Memory:** Workers record structured deliverables and dependencies (`crewbus artifact record --name <key> --file <path>`).
+- **Artifacts & Compound Memory:** Workers publish structured deliverables and dependencies (`crewbus artifact publish --path <path> --summary "..." --deps <id,id>`), then record adoption and verification on the artifact.
 - **Consolidator & Verifier:** Specialized patterns where an observer agent reconciles parallel outputs and verifies criteria before closing a task.
 
 ---
@@ -89,17 +89,29 @@ Boards use standard filesystem hierarchies:
 .crewbus/
 ├── board.json              # Board schema version and metadata
 ├── agents/                 # Registered agent records ({role, tokenHash, salt})
-├── mail/                   # Immutable direct messages (<id>.json)
+├── dm/                     # Immutable direct messages (<id>.json)
+├── dm-archive/             # Archived inbox messages
+├── broadcast/              # One file per large fan-out (batch id)
 ├── delivered/              # Deduplication delivery markers (<agent>/<id>)
 ├── cursors/                # Sync cursors per peer
+├── sync-state/             # Per-peer incremental sync state
 ├── groups/                 # Group memberships
 ├── channels/               # Channel message streams
-├── artifacts/              # Task deliverables and dependency graphs
-├── locks/                  # Named advisory locks with TTL
-└── logs/
-    ├── chain.jsonl         # Hash-chained CLI audit log
-    ├── audit.jsonl         # Hash-chained relay audit log
-    └── orchestrator.token  # Local orchestrator secret
+├── results/                # Verified group/race outcomes
+├── tombstones/             # Pruned-message tombstones
+├── pool-state/             # Resumable spawn-pool state
+├── worker-sessions/        # Captured harness session ids
+├── artifacts/              # Published deliverables and dependency graph
+├── lessons/                # Scoped one-liner lessons
+├── holds/                  # Legal holds blocking prune
+├── revoked/                # Revoked token hashes
+├── index/                  # Derived local indexes (never synced)
+├── logs/
+│   ├── chain.jsonl         # Hash-chained CLI audit log
+│   ├── audit.jsonl         # Hash-chained relay audit log
+│   └── orchestrator.token  # Local orchestrator secret
+├── pairing/                # Relay-local pairing tokens (never synced)
+└── devices/                # Relay-local device credentials (never synced)
 ```
 Atomic file operations ensure cross-process safety without file locking overhead: writes stream to temporary files and atomically rename into place.
 
@@ -107,7 +119,7 @@ Atomic file operations ensure cross-process safety without file locking overhead
 
 ## 6. High Availability & Multi-Node Sync
 
-- **Active / Passive Single Writer:** The Primary relay accepts all writes (`POST /api/spawn`, sync push). Standby relays replicate via pull (`--relay-interval 5s`).
+- **Active / Passive Single Writer:** The Primary relay accepts all writes (`POST /api/spawn`, sync push). Standby relays replicate via pull (`--relay-interval 5`, seconds).
 - **Scale-Out Reads:** Standbys serve read-heavy queries (`GET /sync/manifest`, `/sync/file`, `/sync/wait`, `/healthz`) locally.
-- **Failover:** Promoted manually via `crewbus relay promote --from orchestrator` or automatically via `--promote-on-miss <sec>` with split-brain safeguards.
+- **Failover:** Promoted manually via `crewbus relay promote [--force] [--fence <path-or-url>]` or automatically via `--promote-on-miss <sec>` with split-brain safeguards.
 - **Mesh Transport:** Relay communication is recommended over encrypted peer mesh networks (such as Tailscale) for seamless NAT traversal and authenticated TLS encryption.

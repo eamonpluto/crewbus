@@ -1,8 +1,8 @@
 # Benchmarking & Ablation Experiments
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#scale-limits`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#scale-limits)
-> - Canonical Markdown Reference: [`docs/COMPATIBILITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/COMPATIBILITY.md)
+> - Interactive Single-Page Guide: [`documentation.html#scale-limits`](../documentation.html#scale-limits)
+> - Canonical Markdown Reference: [`docs/COMPATIBILITY.md`](COMPATIBILITY.md)
 
 ---
 

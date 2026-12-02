@@ -1,8 +1,8 @@
 # Version Skew & Backwards Compatibility
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#changes`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#changes)
-> - Canonical Markdown Reference: [`docs/COMPATIBILITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/COMPATIBILITY.md)
+> - Interactive Single-Page Guide: [`documentation.html#changes`](../documentation.html#changes)
+> - Canonical Markdown Reference: [`docs/COMPATIBILITY.md`](COMPATIBILITY.md)
 
 ---
 

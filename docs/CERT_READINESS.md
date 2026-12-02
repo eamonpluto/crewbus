@@ -1,8 +1,8 @@
 # Certification Readiness & Compliance
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#tamper-evident`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#tamper-evident)
-> - Canonical Markdown Reference: [`docs/SECURITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/SECURITY.md)
+> - Interactive Single-Page Guide: [`documentation.html#tamper-evident`](../documentation.html#tamper-evident)
+> - Canonical Markdown Reference: [`docs/SECURITY.md`](SECURITY.md)
 
 ---
 

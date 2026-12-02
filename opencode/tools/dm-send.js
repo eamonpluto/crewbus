@@ -1,4 +1,4 @@
-// .opencode/tools/dm-send.js — primitive DM tool for crewbus (DM-only v2).
+// .opencode/tools/dm-send.js — primitive DM tool for crewbus (v2 collaboration layer).
 // Filename becomes the tool name: dm-send.
 // Loaded by opencode alongside built-in tools. Zero extra deps.
 //

@@ -1,8 +1,8 @@
 # Orchestrator Role & Responsibilities
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#control-plane`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#control-plane)
-> - Canonical Markdown Reference: [`docs/ARCHITECTURE.md`](file:///C:/Users/Surface/Documents/crewbus/docs/ARCHITECTURE.md)
+> - Interactive Single-Page Guide: [`documentation.html#control-plane`](../documentation.html#control-plane)
+> - Canonical Markdown Reference: [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)
 
 ---
 

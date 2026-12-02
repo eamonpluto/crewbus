@@ -1,12 +1,12 @@
 ---
 name: crewbus
-description: Coordinate with peer AI agents via the crewbus message bus (send DMs, read inbox, thread replies). Use when working in a crew, handing off work, or when a hook injects peer mail into context.
+description: Coordinate with peer AI agents via the crewbus collaboration layer (send DMs, read inbox, thread replies). Use when working in a crew, handing off work, or when a hook injects peer mail into context.
 version: 1.0.0
 ---
 
 # crewbus crew messaging
 
-You are on a shared message bus with peer agents. One primitive: message another agent.
+You are on a shared board with peer agents. One primitive: message another agent.
 
 ## Send / read (MCP tools, preferred)
 

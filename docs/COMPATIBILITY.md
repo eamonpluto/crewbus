@@ -18,6 +18,7 @@ APIs — so rows below stay valid longer.
 | antigravity (`agy` 1.2.5) | Stop + PreInvocation, `{"decision":"continue","reason"}` / `injectSteps` | `.agents/mcp_config.json` | `--print` (`-p`), brief inline; default `--mode accept-edits`; `--auto` = `--dangerously-skip-permissions` (native approval requests can still surface) | 2026-10-21 (live Antigravity CLI re-verification) |
 | grok-build (`grok` 1.0.5) | Stop + PostToolUse (`{"decision":"block","reason"}` same-turn notes), `monitor`-tool event stream (`crewbus-hook monitor`, ~1s), `scheduler_create` 60s-minimum fallback | `grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js` | headless `--prompt-file` (`-p` prints + exits); default `--permission-mode auto --max-turns 50`; `--auto` = `--always-approve` (blanket, cf. `acceptEdits` middle ground) | 2026-10-04; CLI flags re-checked 2026-10-07 vs `bin/lib/spawn.js:221-230` |
 | cursor (`cursor-agent`) | sessionStart + stop, Claude-compatible envelope | `.cursor/mcp.json` (stdio) | `cursor-agent -p --force --trust` (`--auto` adds `--yolo`) | 2026-09-26; CLI flags re-checked 2026-10-07 vs `bin/lib/spawn.js:242-253` |
+| qwen (Qwen Code) | SessionStart + Stop + PostCompact in `.qwen/settings.json` (`crewbus-hook` styles; PostCompact rehydration) | stdio MCP via `.qwen/settings.json` | `--output-format json --session-id <uuid> --model <m> --max-session-turns 50`; `--auto` = `-y --approval-mode yolo`; brief positional + stdin | 2026-10-25 (vendor docs: features/hooks.md, configuration/settings.md) |
 
 M6 re-check scope (2026-10-07): the `CLI flags used by spawn` column above was
 re-verified against `buildSpawnTarget()` in `bin/lib/spawn.js` (line refs per
@@ -26,7 +27,7 @@ vendor-docs re-check performed) — their prior dates stand as-is.
 
 ## Session-id capture (for a future `respawn`)
 
-Spawn boots opencode/claude/grok with JSON log output so `spawn-status`
+Spawn boots opencode/claude/codex/grok/qwen with JSON log output so `spawn-status`
 can recover the harness session id into `worker-sessions/<name>.json`.
 Status per harness (re-check the "no" rows when vendors change flags):
 
@@ -203,8 +204,8 @@ a row when its vendor changes the allowlist format.
 Stated plainly:
 - `crewbus send --to` fans out to up to **10,000 recipients** (a broadcast messaging ceiling).
 - `crewbus spawn` boots one harness process per worker (default max 20 per invocation). Live processes consume CPU/RAM and should be budgeted like compute.
-- `MAX_FWD_DEPTH` is capped at 16 to prevent infinite message bounce loops.
-- Rate limits: standard send rate cap is 60 messages/minute per agent (`--no-rate-limit` to override).
+- `MAX_FWD_DEPTH` is capped at 5 to prevent infinite message bounce loops.
+- Rate limits: standard send rate cap is 30 messages/minute per agent (`--no-rate-limit` to override).
 
 ---
 
@@ -254,7 +255,7 @@ crewbus init --harness claude
 crewbus doctor
 
 # 3. Launch a live agent crew
-crewbus launch --from orchestrator --harness claude --body "Review test coverage and suggest improvements"
+crewbus launch --harness claude --body "Review test coverage and suggest improvements"
 
 # 4. Open the interactive Web Dashboard & QR Pairing Studio
 crewbus web --open

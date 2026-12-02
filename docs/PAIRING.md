@@ -1,4 +1,4 @@
-> **Unified Documentation:** See [`documentation.html#control-plane`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#control-plane) and [`docs/SECURITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/SECURITY.md).
+> **Unified Documentation:** See [`documentation.html#control-plane`](../documentation.html#control-plane) and [`docs/SECURITY.md`](SECURITY.md).
 
 # Per-device relay pairing
 
@@ -29,8 +29,8 @@ crewbus sync --with http://relay:8471 --device $CREWBUS_DEVICE --once
 ## Management (orchestrator)
 
 ```sh
-crewbus relay devices --from ops [--json]   # id, label, by, lastSeen, revoked?
-crewbus relay revoke-device c74bea76 --from ops
+crewbus relay devices [--json]   # id, label, by, lastSeen, revoked?
+crewbus relay revoke-device c74bea76 --from orchestrator
 ```
 
 Revocation is immediate: the next authenticated call 403s. The shared

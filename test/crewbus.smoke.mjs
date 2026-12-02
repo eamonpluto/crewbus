@@ -601,7 +601,7 @@ execFileSync("node", [CLI, "init"], { env: projEnv, cwd: proj }).toString();
 check("init writes opencode tool", fs.existsSync(path.join(proj, ".opencode", "tools", "dm-send.js")));
 check("init writes opencode plugin", fs.existsSync(path.join(proj, ".opencode", "plugins", "dm-watch.js")));
 const md = fs.readFileSync(path.join(proj, "AGENTS.md"), "utf8");
-check("AGENTS.md has DM block, no v1 directive", md.includes("DM-only") && md.includes("crewbus:start") && !md.includes("PRIME DIRECTIVE"));
+check("AGENTS.md has collaboration block, no v1 directive", md.includes("collaboration layer") && md.includes("crewbus:start") && !md.includes("PRIME DIRECTIVE"));
 // re-init is idempotent (no duplicate block)
 execFileSync("node", [CLI, "init", "--force"], { env: projEnv, cwd: proj }).toString();
 const md2 = fs.readFileSync(path.join(proj, "AGENTS.md"), "utf8");

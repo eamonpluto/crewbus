@@ -1,8 +1,8 @@
 # Human-in-the-Loop Approvals Protocol
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#approvals`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#approvals)
-> - Canonical Markdown Reference: [`docs/SECURITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/SECURITY.md)
+> - Interactive Single-Page Guide: [`documentation.html#approvals`](../documentation.html#approvals)
+> - Canonical Markdown Reference: [`docs/SECURITY.md`](SECURITY.md)
 
 ---
 

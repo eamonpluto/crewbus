@@ -1,18 +1,22 @@
-# crewbus v11.5.1 — DM bus
+# crewbus v11.5.2 — collaboration layer for AI coding agents
 
 [![CI](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml/badge.svg)](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/crewbus.svg)](https://www.npmjs.com/package/crewbus)
+<a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives"></a>
 
 Primary audience: developers running **mixed-harness crews** (opencode,
-Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code) who want agents to
-message each other directly.
+Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code) who want agents
+to collaborate directly — brief, review, verify and unblock each other — instead
+of routing everything through one parent session.
 
-A **zero-dependency** local DM bus for AI coding agents: one primitive —
-**message another agent** — delivered straight into its context. Like Slack,
-minimal structure, agents figure out coordination themselves.
+A **zero-dependency, local-first collaboration layer** for AI coding agents. The
+primitive is a direct message delivered into another agent's context; the product
+is what a crew can do with it: threaded briefs, peer review, approvals,
+verifier-gated outcomes, artifacts and lessons that outlive the session.
 
-No server, no Redis, no internet. Plain JSON files on disk + a thin push
-layer (opencode plugin, per-harness hooks, one shared MCP server).
+No server required. No Redis, no internet for the core board. Plain JSON files
+on disk + a thin push layer (opencode plugin, per-harness hooks, one shared MCP
+server).
 
 ## Run
 
@@ -60,7 +64,7 @@ env overrides below.)
 Layout: `board.json`, `agents/<name>.json`, `dm/<recipient>/<id>.json`,
 `delivered/<recipient>/<id>.json` (push markers, written by the plugin).
 
-Versions: `package.json` (currently 11.5.1) is the source of truth for the
+Versions: `package.json` (currently 11.5.2) is the source of truth for the
 release version. `board.json`'s `version: 2` is the **board schema version**
 (a different number on purpose — do not "align" them). New to the project?
 Start with `docs/QUICKSTART.md` (5 minutes).
@@ -458,15 +462,16 @@ you prefer.
 crewbus harnesses              # or: crewbus harnesses detect [--json]
 
 # preview first — prints exact commands, boots nothing
-crewbus launch --from alice --harness claude --count 2 --prefix w `
+crewbus launch --harness claude --count 2 --prefix w `
   --body "harden the parser; reply with the report" --dry-run
 
 # machine-readable plan + commands
-crewbus launch --from alice --harness codex --count 1 `
+crewbus launch --harness codex --count 1 `
   --body "..." --dry-run --json
 ```
 
-No flags? On a TTY, bare `crewbus launch --from alice` turns
+`launch` runs as the board orchestrator and does not accept `--from`.
+No flags? On a TTY, bare `crewbus launch` turns
 interactive: it prompts for harness (live `harnesses` detect table),
 workers, brief (`@path` reads a file), and permission, always previews
 the exact commands, then confirms before booting. Piped/non-TTY stays

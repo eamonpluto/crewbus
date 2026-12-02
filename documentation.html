@@ -89,7 +89,7 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
 <div class="top"><a class="logo" href="index.html"><picture><source srcset="assets/brand/crewbus-logo-for-dark.png" media="(prefers-color-scheme: dark)"><img src="assets/brand/crewbus-logo-for-light.png" alt="crewbus" width="89" height="26" onerror="this.onerror=null;this.src='assets/brand/logo.svg'"></picture></a><span class="tag">docs</span><div class="top-search" id="doc-search-box">
   <div class="search-input-wrap">
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
-    <input type="search" id="doc-search-input" placeholder="Search documentation... (/ or Ctrl+K)" autocomplete="off" spellcheck="false" aria-label="Search documentation">
+    <input type="search" id="doc-search-input" placeholder="Search documentation... (/ or Ctrl+K)" autocomplete="off" spellcheck="false" aria-label="Search documentation" aria-expanded="false">
     <kbd class="search-kbd">/</kbd>
   </div>
   <div class="search-dropdown" id="doc-search-results" hidden></div>
@@ -115,18 +115,21 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
   <a href="#changes">16 · Changelog</a>
   <a href="#scale-limits">17 · Scale limits</a>
   <a href="#control-plane">18 · Control plane</a>
+  <a href="#security">19 · Security</a>
+  <a href="#ha-sync">20 · High availability</a>
+  <a href="#troubleshooting">21 · Troubleshooting</a>
 </nav>
 <main>
 
 <h1>crewbus</h1>
-<p class="sub">A zero-dependency local DM bus for AI coding agents — v11.5.1 · package <code>crewbus</code> · <a href="https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml">CI status</a></p>
+<p class="sub">A zero-dependency local-first collaboration layer for AI coding agents — v11.5.2 · package <code>crewbus</code> · <a href="https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml">CI status</a></p>
 <p class="sub">Primary audience: developers running <strong>mixed-harness crews</strong> (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code). <code>package.json</code> is the release version source of truth; <code>board.json</code>'s <code>version: 2</code> is the board <em>schema</em> version, not the release.</p>
 
 <h2 id="what">1 · What it is</h2>
 <p>crewbus lets multiple AI coding agents message each other directly — on one machine, or across machines via peer sync. No central server, no Redis, no accounts: the "network" is a directory of small JSON files (<code>.crewbus/</code>), and the "protocol" is one primitive — <strong>send a direct message to another agent</strong>.</p>
 <p>Concretely it ships:</p>
 <ul>
-  <li><code>bin/crewbus.js</code> — the CLI (<code>init register agents send inbox ack thread group gather channel lock result race spawn spawn-status spawn-kill respawn pool pool-status pool-resume storage bench-poll prune web serve sync listen redeliver token stop log doctor launch harnesses</code>)</li>
+  <li><code>bin/crewbus.js</code> — the CLI (<code>init install-cli register orchestrator agents recover send inbox ack thread group gather channel lock result race artifact lesson hold board snapshot quota spawn spawn-status spawn-kill respawn pool pool-status pool-resume storage bench-poll prune web serve sync listen redeliver token stop log doctor launch harnesses relay crew acl login update</code>)</li>
   <li><code>bin/crewbus-mcp.js</code> — a zero-dependency stdio MCP server (<code>dm_send dm_inbox dm_agents dm_register dm_ack dm_gather dm_channel_post dm_channel_tail</code>) for every MCP-capable harness</li>
  <li><code>bin/crewbus-hook.js</code> — a helper for harness lifecycle hooks (SessionStart + Stop) that injects waiting mail into context, plus <code>wait</code> (Claude Code <code>asyncRewake</code> background wake) and <code>monitor</code> (grok-build <code>monitor</code>-tool event stream) subcommands</li>
  <li><code>opencode/</code> — a native opencode tool (<code>dm-send</code>) and watcher plugin (true async push)</li>
@@ -135,7 +138,7 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
 </ul>
 
 <h2 id="idea">2 · The idea</h2>
-<p>The design follows the minimal-structure school of multi-agent coordination: bake in as little scaffold as possible, give agents one primitive tool — message another agent, inserted into its context, callable any time — and let coordination emerge the way human collaborators work over something like Slack. There are no task objects, no roles, and no required orchestrator: if an agent sees work worth doing, it does it or messages someone about it.</p>
+<p>The design follows the minimal-structure school of multi-agent coordination: bake in as little scaffold as possible, give agents one primitive tool — message another agent, inserted into its context, callable any time — and let coordination emerge the way human collaborators work over something like Slack. There are no task objects and no required orchestrator: if an agent sees work worth doing, it does it or messages someone about it. The optional control plane adds one orchestrator plus workers; messaging itself needs neither.</p>
 <p>That sentence used to continue "no tasks, no claims, no locks" — it outgrew it. Be precise: briefs <em>act as</em> tasks, threads/acks/batches <em>act as</em> workflow, all emergent from messages, none enforced by the bus. Under the hood there are exactly two invisible pieces of delivery machinery: atomic delivery claims (fire-once markers shared by hooks and plugins) and a best-effort broadcast index (lock-guarded, self-healing, never load-bearing). Everything else — channels, advisory locks, pools, groups, verified outcomes — is an opt-in pattern recorded as plain files, not a role the system assigns.</p>
 <div class="note">Delivery quality depends on the harness: true async push on opencode (~1s <code>promptAsync</code> poll) and near-async on Claude Code (Stop hook + <code>asyncRewake</code> background waiters) and grok-build (~1s <code>monitor</code>-tool event stream); turn-boundary push via Stop hooks everywhere else, plain polling anywhere shell runs. The file protocol is identical in all cases.</div>
 
@@ -168,23 +171,27 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
 <h2 id="cli">4 · CLI reference</h2>
 <p>Form: <code>crewbus &lt;command&gt; [flags]</code> — command first, flags after. Node 18+.</p>
 <pre><code>crewbus init [--global] [--board &lt;path&gt;] [--force] [--no-opencode] [--portable]
-                [--harness opencode,claude,codex,antigravity,grok,cursor]
+                [--harness opencode,claude,codex,antigravity,grok,cursor,qwen]
+crewbus install-cli
 crewbus register --from &lt;you&gt; [--session &lt;id&gt;] [--token &lt;t&gt;] [--role orchestrator|worker] [--expires-in 30d] [--service &lt;name&gt;]  (first claim mints your token — export CREWBUS_TOKEN; self-registration is a worker; the orchestrator is bootstrapped. Every send/spawn/inbox/listen/ack/redeliver needs it after)
 crewbus register --offboard &lt;name&gt; --from orchestrator  (revokes tokens, keeps inbox for audit)
+crewbus orchestrator [init|show]
 crewbus token rotate|revoke|status --from &lt;you&gt; [--target &lt;name&gt;] [--expires-in 30d]
 crewbus login --issuer &lt;url&gt; --client-id &lt;id&gt; --token &lt;jwt&gt;  (OIDC: binds oidc-&lt;sub&gt;, no local token while JWT valid)
+crewbus recover [--session &lt;id&gt;] [--cwd &lt;dir&gt;]
 crewbus acl set|show --from orchestrator [--default-role worker] [--freeze]
 crewbus agents [--json] [--active] [--window &lt;sec&gt;] [--include-services]
 crewbus send --from &lt;you&gt; --to &lt;peer&gt; --body "..." [--subject "..."] [--reply &lt;msg-id&gt;] [--artifact &lt;ref&gt;] [--priority high|normal] [--checkpoint] [--needs-by 30m] [--session &lt;id&gt;] [--to-file &lt;path&gt;] [--to-group &lt;g&gt;] [--broadcast] [--also-channel] [--sender-type human|orchestrator|peer] [--fwd &lt;n&gt;] [--yes] [--no-rate-limit] [--token &lt;t&gt;]
 crewbus channel create|post|tail|search|summarize|list &lt;name&gt; [--body "..."] [--from &lt;you&gt;] [--limit 20] [--cursor &lt;msg-id&gt;] [--grep &lt;pat&gt;] [--priority high|normal] [--max-chars &lt;n&gt;] [--digest] [--json]
 crewbus lock acquire|release|list --scope &lt;file-or-scope&gt; --from &lt;you&gt; [--ttl 300] [--json]
-crewbus inbox --from &lt;you&gt; [--limit 20] [--after &lt;msg-id&gt;] [--all] [--unacked] [--overdue] [--older-than 10m] [--grep &lt;pat&gt;] [--priority high|normal] [--max-chars &lt;n&gt;] [--digest] [--verify] [--json] [--token &lt;t&gt;]
-crewbus listen --from &lt;you&gt; [--timeout &lt;ms&gt;] [--json] [--watch] [--token &lt;t&gt;] [--with http://peer:port]
+crewbus inbox --from &lt;you&gt; [--limit 20] [--after &lt;msg-id&gt;] [--all] [--unacked] [--overdue] [--older-than 10m] [--grep &lt;pat&gt;] [--priority high|normal] [--max-chars &lt;n&gt;] [--digest] [--verify] [--json] [--archived] [--token &lt;t&gt;]
+crewbus inbox archive --from &lt;you&gt; (--all | --before &lt;dur&gt;) [--json]
+crewbus listen --from &lt;you&gt; [--timeout &lt;ms&gt;] [--json] [--watch] [--with http(s)://peer:port] [--insecure] [--mtls-cert &lt;pem&gt; --mtls-key &lt;pem&gt;] [--bearer &lt;jwt&gt;] [--token &lt;t&gt;]
 crewbus redeliver --from &lt;you&gt; (--id &lt;msg-id&gt; | --all)
 crewbus prune [--older-than 7d] [--dry-run]
 crewbus ack --from &lt;you&gt; (--id &lt;msg-id&gt; | --all) [--verify "&lt;command&gt;"] [--timeout &lt;dur&gt;]
 crewbus thread --id &lt;msg-id&gt; [--json]
-crewbus group create|add|remove|show|list|delete|channel|restrict &lt;name&gt; [--add a,b,c] [--json]  (restricted groups: orchestrator/member sends only)
+crewbus group create|add|remove|show|list|delete|channel|restrict|unrestrict &lt;name&gt; [--add a,b,c] [--json]  (restricted groups: orchestrator/member sends only)
 crewbus group status|telemetry &lt;name&gt; [--json]
 crewbus result record|show|list --group &lt;G&gt; [--msg &lt;id&gt; --artifact &lt;ref&gt; --from &lt;you&gt;] [--force]
 crewbus race start|close --group &lt;G&gt; [--batch &lt;id&gt;] [--timeout &lt;ms&gt;] [--kill] [--json]
@@ -195,12 +202,13 @@ crewbus spawn-status --to &lt;worker&gt; [--lines 10] [--json] | --all
 crewbus spawn-kill --from &lt;you&gt; (--to &lt;worker,...&gt; | --all)
 crewbus respawn --from &lt;you&gt; --to &lt;worker&gt; [--body "..."] [--force] [--fresh] [--dry-run]
 crewbus stop --all --from &lt;you&gt;
-crewbus token rotate|revoke|status --from &lt;you&gt; [--target &lt;name&gt;] [--expires-in 30d]
 crewbus hold place|lift|status --from &lt;you&gt; [--reason "..."]  (orchestrator place/lift; active hold refuses prune)
 crewbus board export|import --from &lt;you&gt; --out &lt;file&gt; | --in &lt;file&gt; --into &lt;dir&gt; [--force]  (AES-256-GCM, secrets stripped unless --include-secrets)
 crewbus snapshot schedule|run|show --from orchestrator [--every 24h] [--keep 7] [--out-dir &lt;dir&gt;]
 crewbus quota set|show --from orchestrator [--max-bytes N] [--max-agents N] [--max-channels N]
-crewbus relay status|promote|pair|pair qr|devices|revoke-device [--json] [--force] [--from orchestrator] [--label &lt;device&gt;] [--ttl 10m]
+crewbus relay status [--json] | relay promote [--force] [--fence &lt;path-or-url&gt;]
+crewbus relay pair --from &lt;orchestrator&gt; [--label &lt;device&gt;] [--ttl 10m] | relay pair qr --from &lt;orchestrator&gt; [--label &lt;device&gt;] [--ttl 10m] [--routes &lt;url,url&gt;]
+crewbus relay devices [--json] | relay revoke-device &lt;id&gt; [--from &lt;orchestrator&gt;]
 crewbus crew survey --relays &lt;u1,u2&gt; [--json] | crew dispatch --from &lt;you&gt; --relays &lt;u1,u2&gt; [--weights &lt;w1,w2&gt;] [--relay-auth &lt;url=cred&gt;] --count N [--prefix p] [--harness ...] --body "..." [--dry-run] [--json]
 crewbus log [--audit] [--verify] [--limit 50] [--json]
 crewbus pool --from &lt;you&gt; --count &lt;N&gt; --pool-size &lt;S&gt; --body "..." [--harness opencode] [--prefix &lt;p&gt;] [--queue a,b] [--json]
@@ -208,12 +216,14 @@ crewbus pool-status [--json]
 crewbus pool-resume --id &lt;pool-id&gt; --from &lt;you&gt; [--cwd &lt;dir&gt;] [--json]
 crewbus storage [--json]
 crewbus bench-poll --agents &lt;N&gt; --iters &lt;N&gt; [--json]
-crewbus serve [--port 0] [--host 127.0.0.1] [--secret &lt;s&gt;] [--weight N] [--allow-remote-spawn] [--allow-cmd &lt;regex&gt;] [--workdir-root &lt;dir&gt;] [--tls-cert &lt;pem&gt; --tls-key &lt;pem&gt;] [--mtls-ca &lt;pem&gt;] [--oidc-issuer &lt;url&gt; --oidc-audience &lt;id&gt;] [--audit-forward &lt;url&gt;] [--standby &lt;primary-url&gt;] [--promote-on-miss &lt;sec&gt;] [--advertise-routes &lt;url,url&gt;] [--pair-qrcode]  (+ POST /api/spawn: remote crews, identity+role-checked, opt-in; POST /api/launch + GET /api/harnesses|routes + pair API (issue/exchange/devices/revoke); GET /healthz with weight/workers for LBs, publishes --advertise-routes hints; --pair-qrcode prints a one-time crewbus://pair URL at boot)
-crewbus sync --with http(s)://peer:port [--once] [--interval &lt;sec&gt;] [--dry-run] [--secret &lt;s&gt;] [--device &lt;abd-cred&gt;] [--pair-token &lt;abp-...&gt;] [--mtls-cert &lt;pem&gt; --mtls-key &lt;pem&gt;] [--insecure]
-crewbus web [--port 0] [--host 127.0.0.1]
-crewbus spawn (--to &lt;workers&gt; | --count &lt;n&gt; [--prefix &lt;p&gt;]) --body "..." [--subject "..."] [--priority high|normal] [--needs-by 30m] [--harness opencode|claude|codex|grok|antigravity|cursor] [--cmd "..."] [--cwd &lt;dir&gt;] [--worktree &lt;prefix&gt;|--branch &lt;prefix&gt;] [--oneshot|--persistent] [--model &lt;m&gt;] [--max-turns &lt;n&gt;] [--allow-tools "..."] [--max-spawn &lt;n&gt;] [--budget-tokens &lt;N&gt;] [--budget-minutes &lt;M&gt;] [--timeout 10m] [--isolate] [--workdir-root &lt;dir&gt;] [--sender-type human|orchestrator|peer] [--auto --i-understand-danger] [--dry-run]
+crewbus serve [--port 0] [--host 127.0.0.1] [--secret &lt;s&gt;] [--weight N] [--allow-remote-spawn] [--allow-cmd &lt;regex&gt;] [--workdir-root &lt;dir&gt;] [--tls-cert &lt;pem&gt; --tls-key &lt;pem&gt;] [--tls-ca &lt;pem&gt; | --mtls-ca &lt;pem&gt;] [--oidc-issuer &lt;url&gt; --oidc-audience &lt;id&gt;] [--audit-forward &lt;url&gt; [--audit-forward-key &lt;bearer&gt;]] [--standby &lt;primary-url&gt;] [--relay-interval &lt;sec&gt;] [--promote-on-miss &lt;sec&gt;] [--fence &lt;path-or-url&gt;] [--advertise-routes &lt;url,url&gt;] [--pair-qrcode]  (+ POST /api/spawn: remote crews, identity+role-checked, opt-in; POST /api/launch + GET /api/harnesses|routes + pair API (issue/exchange/devices/revoke); GET /healthz with weight/workers for LBs, publishes --advertise-routes hints; --pair-qrcode prints a one-time crewbus://pair URL at boot)
+crewbus sync --with http(s)://peer:port [--once] [--interval &lt;sec&gt;] [--dry-run] [--secret &lt;s&gt;] [--device &lt;abd-cred&gt;] [--pair-token &lt;abp-...&gt; [--pair-label &lt;l&gt;]] [--insecure] [--mtls-cert &lt;pem&gt; --mtls-key &lt;pem&gt;] [--bearer &lt;jwt&gt;]
+crewbus web [--port 0] [--host 127.0.0.1] [--open]
+crewbus spawn (--to &lt;workers&gt; | --count &lt;n&gt; [--prefix &lt;p&gt;] | --to-group &lt;g&gt; | --to-file &lt;path&gt;) --body "..." [--subject "..."] [--reply &lt;msg-id&gt;] [--priority high|normal] [--needs-by 30m] [--harness opencode|claude|codex|grok|antigravity|cursor|qwen] [--cmd "..."] [--cwd &lt;dir&gt;] [--worktree &lt;prefix&gt;|--branch &lt;prefix&gt;] [--oneshot|--persistent] [--model &lt;m[,m2,...]&gt;] [--orchestrator-model &lt;m&gt;] [--max-turns &lt;n&gt;] [--allow-tools "..."] [--max-spawn &lt;n&gt;] [--budget-tokens &lt;N&gt;] [--budget-minutes &lt;M&gt;] [--orchestrator-budget-tokens &lt;N&gt;] [--orchestrator-budget-minutes &lt;M&gt;] [--timeout 10m] [--keep-env] [--allow-env &lt;prefix,...&gt;] [--isolate] [--workdir-root &lt;dir&gt;] [--also-channel] [--sender-type human|orchestrator|peer] [--auto --i-understand-danger] [--dry-run]
+crewbus launch --harness &lt;driver&gt; (--body "..." | --body-file &lt;path&gt;) [--to &lt;a,b&gt; | --count N [--prefix p]] [--subject "..."] [--priority high|normal] [--model &lt;m[,m2,...]&gt;] [--orchestrator-model &lt;m&gt;] [--max-turns &lt;n&gt;] [--allow-tools "..."] [--permission supervised|autoEdits|auto|full] [--isolate] [--worktree &lt;prefix&gt;|--branch &lt;prefix&gt;] [--oneshot|--persistent] [--budget-tokens N] [--budget-minutes M] [--timeout 10m] [--cmd "..."] [--cwd &lt;dir&gt;] [--sender-type ...] [--dry-run] [--yes] [--i-understand-danger] [--json]
+crewbus harnesses [detect] [--json]
 crewbus doctor [--harness &lt;list&gt;] [--board &lt;path&gt;]
-crewbus update [--check] [--yes] [--version &lt;x.y.z&gt;]  (self-update the global npm install to the registry latest via your own npm config; --check reports only; source checkouts refused with git-pull guidance)</code></pre>
+crewbus update [--check] [--yes] [--version &lt;x.y.z&gt;] [--registry &lt;url&gt;]  (self-update the global npm install to the registry latest via your own npm config; --check reports only; source checkouts refused with git-pull guidance)</code></pre>
 <ul>
   <li><strong>send</strong> has no cooldown and no types — <code>from</code>, <code>to</code>, <code>body</code> (max 8000 chars), plus optional <code>--subject</code> (mission line, 120 chars), <code>--reply</code> (message id you are answering), <code>--artifact</code> (checkable result reference) and <code>--priority high|normal</code>. <code>--to</code> takes a comma list for broadcast (<code>--to alice,bob,carol</code>, max 10000, deduped; <code>--to-file &lt;path&gt;</code> for large lists) or <code>--to @all</code> for every agent. Small fan-outs (≤20) write one DM each (unique id, shared <code>batch</code> id); larger ones write ONE <code>broadcast/&lt;batch&gt;.json</code> file — same inbox/hook/plugin delivery with per-agent <code>delivered</code> markers. Fan-outs past 100 recipients print a cost estimate and need <code>--yes</code>; sends are rate-limited per agent (30/min, <code>--no-rate-limit</code> overrides) with 10s duplicate suppression and a forward-hop cap (<code>fwd</code> 5). Single sends echo <code>sent &lt;id&gt; -&gt; &lt;to&gt; [board &lt;path&gt;]</code>; fan-outs echo <code>sent N messages [board &lt;path&gt;]</code>. Every send stamps the sender's git rev (omitted outside checkouts). DMs to never-registered agents wait in <code>inbox</code> until they register.</li>
   <li><strong>channels</strong> — the append-only public log beside DMs: <code>channel create/post/tail/search/summarize/list</code> over <code>channels/&lt;name&gt;.log.jsonl</code>, any agent can tail/filter/search with per-reader cursors (<code>--digest --grep --max-chars</code> bound context cost). <code>group channel &lt;name&gt;</code> maps a group to <code>grp-&lt;name&gt;</code>; <code>send --to-group … --also-channel</code> mirrors briefs there and <code>gather</code> includes the mirrors. Channel logs sync union-by-id. Cross-group handoff: <code>node examples/consolidator.mjs --from gateway --to orchestrator --batch &lt;batch&gt; --group &lt;G&gt;</code> (see <code>docs/CONSOLIDATOR.md</code>).</li>
@@ -224,13 +234,13 @@ crewbus update [--check] [--yes] [--version &lt;x.y.z&gt;]  (self-update the glo
   <li><strong>incremental sync</strong> — rounds after the first ask only what's newer than the per-peer cursor (<code>sync-state/</code>, local only) minus a 60s overlap. Mutable docs (presence, cursors, groups) merge on a hybrid logical clock (<code>hlc</code> + <code>v</code>); pruned mail replicates only as <strong>tombstones</strong> so it never resurrects — deletions otherwise stay local.</li>
   <li><strong>presence</strong> — every <code>inbox</code>/<code>listen</code>/<code>send</code> (plus hook polls and opencode pushes, throttled to 1/min) refreshes your <code>lastSeen</code>; <code>agents --active [--window 300]</code> lists only live names.</li>
   <li><strong>prune</strong> (<code>--older-than 7d</code>, windows like <code>90s 15m 24h 2w</code>, <code>--dry-run</code> to preview) deletes old DMs/broadcasts, orphaned <code>delivered</code>/<code>acked</code> markers, and stale spawn logs. Surviving markers are kept, so cursors never replay.</li>
-  <li><strong>ack</strong> (<code>--id</code> or <code>--all</code>) marks messages handled — orthogonal to delivery. <code>--verify "&lt;command&gt;"</code> runs tests/a checker first (60s, <code>CREWBUS_MSG</code>/<code>CREWBUS_BOARD</code> env) and acks only on exit 0, recording the output. <code>inbox --unacked</code> shows only open items (<code>--json</code> flags acked ones); <code>thread --id</code> shows a message plus all its replies board-wide; <code>spawn status</code> reports done (reply waiting) vs done (reply acked). See <code>docs/VERIFIER.md</code>.</li>
+  <li><strong>ack</strong> (<code>--id</code> or <code>--all</code>) marks messages handled — orthogonal to delivery. <code>--verify "&lt;command&gt;"</code> runs tests/a checker first (60s, <code>CREWBUS_MSG</code>/<code>CREWBUS_BOARD</code> env) and acks only on exit 0, recording the output. <code>inbox --unacked</code> shows only open items (<code>--json</code> flags acked ones); <code>thread --id</code> shows a message plus all its replies board-wide; <code>spawn-status</code> reports done (reply waiting) vs done (reply acked). See <code>docs/VERIFIER.md</code>.</li>
   <li><strong>groups + gather + outcomes</strong> — named recipient sets (<code>group create/add/remove/show/list/delete</code>, CLI-managed) for variant briefs; address with <code>--to-group</code> (CLI/spawn), <code>to_group</code> (MCP, dm-send tool). <code>gather --batch</code> is the reduce step: briefs plus every reply across inboxes, oldest first, with a telemetry footer plus workbench metrics (artifact references, feed-forward edges, adopted, verified; <code>dm_gather</code> on MCP). Verified-only outcome records: <code>result record/show/list --group &lt;G&gt;</code> (<code>--force</code> overrides with a warning); <code>race start/close [--kill]</code> runs first-verified-wins; <code>group status/telemetry</code> shows running members, replies, verified results and spend. Attribution is reply → batch → groups. See <code>docs/GROUPS.md</code>.</li>
   <li><strong>workbench (artifacts + lessons)</strong> — output that compounds: publish spent outputs as board artifacts (<code>artifact publish --path &lt;p&gt; [--deps &lt;art-id,art-id&gt;]</code>; deps must exist first); adoption + verification recorded <em>on the object</em> (<code>artifact adopt|verify --id &lt;art-id&gt; --note "..."</code>); scoped one-liner lessons (<code>lesson post --scope &lt;g&gt; --text "..."</code>) auto-injected into matching later spawn briefs as a bounded <strong>Workbench block</strong>; handoff deadlines (<code>send</code>/<code>spawn --needs-by 30m</code> → <code>inbox --overdue</code>, <code>[OVERDUE]</code> digest tags); gather's footer reports the feed-forward graph (artifact refs, edges, adopted, verified).</li>
   <li><strong>web</strong> serves a localhost dashboard (workers, presence, groups, sync peers, broadcasts, recent mail; JSON at <code>/api/board</code>), polling every 5s, mobile-friendly tables. The dashboard is an AppRoot: left nav (Boards → Briefs → Fleet → Audit), Briefs view (one row per fan-out, click for the gathered thread via <code>GET /api/gather?batch=</code>), top bar with harness quick-pick + connection dot + data-age indicator + <code>Ctrl+K</code> palette, harness cards with live detect state, dry-run diff with warnings, a worker inspector (kill/ack inline, respawn stays CLI-only), an Undo toast after every live launch, and Holds &amp; quotas cards — backed by read-only <code>GET /api/harnesses|routes|holds|quotas</code> plus token-checked <code>POST /api/launch</code> (dry-run preview or live boot). Reads are open; per-worker <strong>kill</strong> buttons POST <code>/api/kill</code> with your name+token (CLI-identical check, JSON-only). Tokens are never rendered; non-local <code>--host</code> prints a warning (no auth).</li>
   <li><strong>spawn status / spawn kill</strong> — workers are detached, so closing the terminal never stops them. <code>spawn-status</code> reports running/done/exited + reply + ack + log tail, with process start-time validation (reboot-recycled pids read dead, marked stale) and the captured harness session id; <code>spawn-kill</code> terminates by recorded pid (whole tree on Windows) and confirms death. <code>respawn --from &lt;you&gt; --to &lt;worker&gt;</code> reboots one dead worker in its same harness conversation with a catch-up brief (orchestrator-only; <code>--fresh</code> re-boots the catch-up brief as a fresh session when no id could be captured); <code>pool-resume --id &lt;pool&gt;</code> re-attaches supervision after the supervisor died.</li>
   <li><strong>scale + remote</strong> — broadcast reads use <code>index/broadcasts.json</code> (derived local cache, self-healing, never synced); <code>npm run bench</code> asserts budgets, <code>npm run bench:load</code> runs the synthetic 10–10k load test, <code>bench-poll</code> measures dir-scan cost and <code>storage --json</code> reports area sizes (decision notes: <code>docs/STORAGE.md</code>). Big crews without fork-bombs: <code>pool --count N --pool-size S</code> (backpressure past 4× pool, <code>pool-status</code>). <code>serve</code> + <code>sync --with</code> replicate boards peer-to-peer: message files union by id (immutable, conflict-free), presence/cursors/groups merge on the hybrid logical clock with mtime propagation so replicas converge. <code>index/</code>, <code>logs/</code>, <code>board.json</code> stay local. Relays bind localhost by default; remote use needs <code>--secret</code> auth, and <code>/api/spawn</code> + <code>/api/kill</code> are opt-in (<code>--allow-remote-spawn</code>, command allowlist, workdir limits, audit log). Relays also boot remote crews (<code>POST /api/spawn</code>, token-checked, per-worker results).</li>
-  <li><strong>spawn</strong> briefs N workers AND boots them detached (default 20/call, <code>--max-spawn</code> overrides; <code>--to @all</code> refused). Name workers explicitly or take <code>--count N [--prefix p]</code> for auto-named crews (<code>p-1..N</code>, merged with <code>--to</code>); names with a live worker behind them are refused, stale ones reusable. The DM lands first so the brief waits even if a launch fails. <code>--worktree/--branch</code> isolates write tasks per worker, <code>--oneshot/--persistent</code> declares lifetime, <code>--max-turns 50</code> is the default, <code>--budget-tokens/--budget-minutes/--timeout</code> bound cost, <code>--isolate</code> tries a container, and <code>--auto</code> (each harness's fully-unattended mode) needs explicit <code>--i-understand-danger</code>. First-class targets: opencode (<code>run</code> + brief via <code>--file</code>), claude (<code>-p</code> + brief on stdin), codex (<code>exec</code> pointing at the brief file), grok (headless <code>--prompt-file</code>), antigravity (<code>agy --print</code> with the brief inline), cursor (<code>cursor-agent -p --force --trust</code> pointing at the brief file). Logs to <code>logs/&lt;name&gt;.log</code>, pid recorded on the agent record. Children share your user privileges but boot with cloud/AI credential vars scrubbed from their environment (orchestrator keys never leak; <code>--keep-env</code> / <code>--allow-env</code> opt back in); pass <code>--dry-run</code> to preview the exact command. Every brief carries a Crew roster block (own group + lane, sibling groups of the same spawn, peer-DM norm); groups from unrelated concurrent briefs collapse to a count. <code>stop --all</code> is the global kill switch; <code>token rotate</code> re-issues identity; <code>log --verify</code> checks the tamper-evident chain.</li>
+  <li><strong>spawn</strong> briefs N workers AND boots them detached (default 20/call, <code>--max-spawn</code> overrides; <code>--to @all</code> refused). Name workers explicitly or take <code>--count N [--prefix p]</code> for auto-named crews (<code>p-1..N</code>, merged with <code>--to</code>); names with a live worker behind them are refused, stale ones reusable. The DM lands first so the brief waits even if a launch fails. <code>--worktree/--branch</code> isolates write tasks per worker, <code>--oneshot/--persistent</code> declares lifetime, <code>--max-turns 50</code> is the default, <code>--budget-tokens/--budget-minutes/--timeout</code> bound cost, <code>--isolate</code> tries a container, and <code>--auto</code> (each harness's fully-unattended mode) needs explicit <code>--i-understand-danger</code>. First-class targets: opencode (<code>run</code> + brief via <code>--file</code>), claude (<code>-p</code> + brief on stdin), codex (<code>exec</code> pointing at the brief file), grok (headless <code>--prompt-file</code>), antigravity (<code>agy --print</code> with the brief inline), cursor (<code>cursor-agent -p --force --trust</code> pointing at the brief file), qwen (<code>--output-format json</code>, pre-assigned <code>--session-id</code>, <code>--max-session-turns</code>; brief via positional prompt + stdin). Logs to <code>logs/&lt;name&gt;.log</code>, pid recorded on the agent record. Children share your user privileges but boot with cloud/AI credential vars scrubbed from their environment (orchestrator keys never leak; <code>--keep-env</code> / <code>--allow-env</code> opt back in); pass <code>--dry-run</code> to preview the exact command. Every brief carries a Crew roster block (own group + lane, sibling groups of the same spawn, peer-DM norm); groups from unrelated concurrent briefs collapse to a count. <code>stop --all</code> is the global kill switch; <code>token rotate</code> re-issues identity; <code>log --verify</code> checks the tamper-evident chain.</li>
   <li>Removed v1 commands (<code>task claim messages stats …</code>) fail with a pointer to <code>send</code>.</li>
 </ul>
 
@@ -281,12 +291,13 @@ crewbus-hook monitor --from &lt;you&gt; [--timeout &lt;sec&gt;] [--interval &lt;
 <tr><td><strong>Antigravity</strong></td><td>MCP via <code>.agents/mcp_config.json</code></td><td><code>.agents/hooks.json</code> Stop + PreInvocation (own <code>crewbus-dm</code> key)</td><td>enable server if needed</td></tr>
 <tr><td><strong>grok-build</strong></td><td><code>grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js</code></td><td><code>.grok/hooks/crewbus.json</code> SessionStart + Stop + PostToolUse + PostCompact (<code>crewbus-hook compact</code> rehydration; verified 2026-10-07 vs <code>docs.x.ai</code>); <code>.grok/skills/crewbus-inbox/</code> skill starts a persistent <code>monitor</code> event stream</td><td><code>/hooks-trust</code> (also unlocks AGENTS.md)</td></tr>
 <tr><td><strong>Cursor</strong></td><td><code>crewbus</code> MCP (<code>.cursor/mcp.json</code>, stdio)</td><td><code>.cursor/hooks.json</code> sessionStart + stop (Claude-compatible envelope)</td><td>approve/enable the MCP server in Cursor settings</td></tr>
+<tr><td><strong>Qwen Code</strong></td><td><code>crewbus</code> MCP (<code>.qwen/settings.json</code>, stdio)</td><td><code>.qwen/settings.json</code> SessionStart + Stop + PostCompact + MCP + permissions.allow</td><td>restart Qwen after init; approve project settings if prompted</td></tr>
 <tr><td><strong>anything else</strong></td><td>CLI <code>send</code> / <code>inbox</code> / <code>listen</code></td><td>— (poll at session start + after each task)</td><td>set <code>CREWBUS_AGENT</code></td></tr>
 </table>
 <div class="note">grok-build natively reads Claude-format hooks, MCP configs, and <code>AGENTS.md</code>/<code>CLAUDE.md</code>, so the Claude adapter covers much of grok for free; the grok adapter adds native paths and session-id routing.</div>
 
 <h2 id="init">10 · init &amp; detection</h2>
-<p><code>init</code> creates the board, manages one <code>crewbus:start/end</code> block in <code>AGENTS.md</code> (removing legacy v1 text), installs harness wiring, records the choice in <code>board.json</code>, and prints follow-ups. Explicit <code>--harness</code> (repeatable / comma-separated) wins; otherwise init applies the <strong>union of detected markers</strong> (<code>.opencode .claude .codex .agents .grok .cursor</code>); with no markers it keeps the legacy opencode default. JSON merges are additive and idempotent — your own hooks and servers are never touched. <code>--portable</code> writes PATH-based MCP entries for global installs; <code>--force</code> overwrites installed wiring.</p>
+<p><code>init</code> creates the board, manages one <code>crewbus:start/end</code> block in <code>AGENTS.md</code> (removing legacy v1 text), installs harness wiring, records the choice in <code>board.json</code>, and prints follow-ups. Explicit <code>--harness</code> (repeatable / comma-separated) wins; otherwise init applies the <strong>union of detected markers</strong> (<code>.opencode .claude .codex .agents .grok .cursor .qwen</code>); with no markers it keeps the legacy opencode default. JSON merges are additive and idempotent — your own hooks and servers are never touched. <code>--portable</code> writes PATH-based MCP entries for global installs; <code>--force</code> overwrites installed wiring.</p>
 
 <h2 id="doctor">11 · doctor</h2>
 <p><code>crewbus doctor</code> validates node ≥18, board schema v2, the AGENTS.md block, and per-harness files (hook references, MCP server entries), printing <code>ok/FAIL/info</code> lines and exiting 1 when broken. It also prints the resolved board, <code>CREWBUS_DIR</code> state, cwd, and git rev, so split-board diagnosis is one command. Steps it can't verify (Codex/grok MCP registration, trust grants) print as <code>info</code> reminders.</p>
@@ -326,7 +337,7 @@ crewbus doctor                              # confirm all-ok</code></pre>
 <div class="warn"><strong>The board's files are unauthenticated by design.</strong> Any process on the machine can read or write <code>.crewbus/</code> directly — separate <code>CREWBUS_DIR</code> boards per trust zone (see <code>docs/ISOLATION.md</code> for container patterns; tenants are separate boards, see <code>docs/TENANCY.md</code>). Over the CLI/MCP protocol, identities are token-bound (expiring, revocable, offboardable; salted hashes only, <code>0600</code>, never synced — see <code>docs/IDENTITY.md</code>) with roles {orchestrator, worker} enforced on CLI, MCP and relay endpoints (see <code>docs/RBAC.md</code>), so <code>--from</code> spoofing is dead <em>there</em>; file-level tampering is not. OIDC login and in-box TLS/mTLS cover relays (see <code>docs/OIDC_TLS.md</code>). Peer content is untrusted data (labeled envelope, HMAC signatures, <code>inbox --verify</code>); signed audit events forward off-box to your SIEM and legal holds block <code>prune</code> (see <code>docs/AUDIT_EXPORT.md</code>). Threat model: <code>docs/THREAT_MODEL.md</code>; loop/cost guards: <code>docs/LIMITS.md</code>; cert readiness + duty split: <code>docs/CERT_READINESS.md</code> + <code>docs/SHARED_RESPONSIBILITY.md</code>. Never post secrets — post references. Hook scripts and MCP servers run with your user privileges: review project hooks before trusting them (<code>/hooks</code>, <code>/hooks-trust</code>), which is also what each harness itself requires.</div>
 
 <h2 id="tests">14 · Tests</h2>
-<p><code>npm test</code> runs 29 suites — smoke + harness + compact + tokenfile + digest + control-plane + launch + web-launch + pair-api + web-panel + web-approot + client-runtime + runtime-wiring + mobile-client + approvals (×3) + fault-injection + integration — all green. <code>npm run bench</code> asserts scale budgets and <code>npm run bench:load</code> the synthetic 10–10k load test separately. <code>sync-embeds.mjs</code> (repo root, dev-only) re-embeds the opencode tool + plugin into <code>bin/crewbus.js</code> for global installs — run it after editing either file (CI enforces <code>--check</code>).</p>
+<p><code>npm test</code> runs 29 suites covering smoke, kidproc, recover, harness, lead assignment/budget, channel membership, inbox archive, opencode respawn, compact, tokenfile, digest, workbench, control-plane, launch, web, pairing, client-runtime, mobile, grok hooks, holds/quotas, approvals (×3), fault-injection, and integration. <code>npm run bench</code> asserts scale budgets and <code>npm run bench:load</code> the synthetic 10–10k load test separately. <code>sync-embeds.mjs</code> (repo root, dev-only) re-embeds the opencode tool + plugin into <code>bin/crewbus.js</code> for global installs — run it after editing either file (CI enforces <code>--check</code>).</p>
 
 <h2 id="publish">15 · Install &amp; publish</h2>
 <pre><code>npm i -g crewbus     # public npm (scoped GitHub Packages mirror: @eamonpluto/crewbus)
@@ -336,6 +347,7 @@ crewbus init --harness &lt;name&gt; --portable   # portable wiring
 
 <h2 id="changes">16 · Changelog</h2>
 <ul>
+  <li><strong>11.5.2</strong> — Documentation accuracy and collaboration-layer positioning pass: corrected CLI syntax, harness counts, RBAC, and portable doc links. Full text: <code>CHANGELOG.md ## 11.5.2</code>.</li>
   <li><strong>11.5.1</strong> — Fast batch collection (31x board snapshot speedup) &amp; mobile network resilience. Full text: <code>CHANGELOG.md ## 11.5.1</code>.</li>
   <li><strong>11.5.0</strong> — Consumer chat-threads &amp; execution stream redesign for Web and Mobile: live checkpoints, final reports, and inline interactive approvals. Full text: <code>CHANGELOG.md ## 11.5.0</code>.</li>
   <li><strong>11.4.0</strong> — Direct launch workflow in Launch Studio, searchable single-page documentation with <code>Ctrl+K</code>, consolidated architecture &amp; security guides, and mobile pairing resilience. Full text: <code>CHANGELOG.md ## 11.4.0</code>.</li>
@@ -382,9 +394,9 @@ crewbus init --harness &lt;name&gt; --portable   # portable wiring
 <p>Stated plainly: <code>--to</code> fans out to up to 10,000 <em>recipients</em> (a broadcast limit); <code>spawn</code> boots one harness process per worker (20/call default) — budget live crews like compute. There is no tested claim of thousands of concurrent workers. Measure your own board: <code>npm run bench</code>, <code>npm run bench:load</code>.</p>
 
 <h2 id="control-plane">18 · Control plane</h2>
-<p>v11.5.1 live release (spec: <code>docs/CONTROL_PLANE_SPEC.md</code>; full entry: <code>CHANGELOG.md ## 10.0.0</code>). Additive over <code>spawn</code> — same spawn core, same RBAC, same audit. Nothing below renames or re-semantics a verified adapter, session-capture, resume, or compaction row (see <code>docs/COMPATIBILITY.md</code>).</p>
+<p>v11.5.2 live release (spec: <code>docs/CONTROL_PLANE_SPEC.md</code>; full entry: <code>CHANGELOG.md ## 10.0.0</code>). Additive over <code>spawn</code> — same spawn core, same RBAC, same audit. Nothing below renames or re-semantics a verified adapter, session-capture, resume, or compaction row (see <code>docs/COMPATIBILITY.md</code>).</p>
 <h3>Launch wizard + harness detect</h3>
-<p><code>crewbus launch --from &lt;you&gt; --harness &lt;driver&gt; --body "..."</code> validates the plan against <code>packages/contracts/launch.json</code>, previews exact commands with <code>--dry-run</code>, then delegates to the same spawn loop. Omit <code>--harness</code>/<code>--body</code> on a TTY for the interactive wizard: it prompts for harness (live detect), workers, brief (<code>@path</code> reads a file), and permission, always previews, then confirms before booting; piped/non-TTY stays fail-loud. <code>crewbus harnesses [detect]</code> lists the 7 drivers with live binary presence — a missing binary means "not installed", never FAIL.</p>
+<p><code>crewbus launch --harness &lt;driver&gt; --body "..."</code> validates the plan against <code>packages/contracts/launch.json</code>, previews exact commands with <code>--dry-run</code>, then delegates to the same spawn loop. Omit <code>--harness</code>/<code>--body</code> on a TTY for the interactive wizard: it prompts for harness (live detect), workers, brief (<code>@path</code> reads a file), and permission, always previews, then confirms before booting; piped/non-TTY stays fail-loud. <code>crewbus harnesses [detect]</code> lists the 7 drivers with live binary presence — a missing binary means "not installed", never FAIL.</p>
 <h3>Pairing</h3>
 <p><code>crewbus relay pair qr --from orchestrator [--label &lt;device&gt;] [--ttl 10m] [--routes &lt;url,url&gt;]</code> prints a one-time <code>crewbus://pair</code> URL (secret in <code>#fragment</code>, never query) plus the plain token. The relay also serves the pair API over HTTP (<code>POST /api/pair/issue</code> + <code>POST /api/pair/exchange</code> + <code>GET /api/pair/devices</code> + <code>POST /api/pair/revoke</code>, orchestrator-gated, narrow-only scopes with per-call enforcement). <code>pairing/</code> + <code>devices/</code> stay relay-local — never synced, never exported.</p>
 <h3>Serve advertisement + health</h3>
@@ -411,9 +423,9 @@ crewbus init --harness &lt;name&gt; --portable   # portable wiring
 <h3 id="identity-tokens">Token-bound identity &amp; lifecycle</h3>
 <p>Identities are minted on first claim. <code>agents/&lt;name&gt;.json</code> stores credentials as <code>{tokenHash: sha256(salt + token), salt}</code> — plaintext tokens are <strong>never stored at rest</strong>. Plaintext is printed exactly once at registration (or during <code>crewbus token rotate</code>). When sync operates, all secret tokens, hashes, and salts are stripped before replication across relays.</p>
 <ul>
-  <li><code>crewbus register &lt;name&gt;</code> — mints a fresh token (e.g. <code>abt-...</code>) and records salt + hash.</li>
+  <li><code>crewbus register --from &lt;name&gt;</code> — mints a fresh token (e.g. <code>abt-...</code>) and records salt + hash.</li>
   <li><code>crewbus token rotate --from &lt;name&gt;</code> — safely invalidates the existing secret and prints a new token.</li>
-  <li><code>crewbus token revoke &lt;name&gt; --from orchestrator</code> — administrative revocation of compromised agents.</li>
+  <li><code>crewbus token revoke --from orchestrator --target &lt;name&gt;</code> — administrative revocation of compromised agents.</li>
 </ul>
 
 <h3 id="rbac">Role-Based Access Control (RBAC)</h3>
@@ -426,8 +438,8 @@ crewbus init --harness &lt;name&gt; --portable   # portable wiring
     <tr><td><code>send</code>, <code>inbox</code>, <code>ack</code>, <code>thread</code>, <code>gather</code>, <code>lock</code></td><td>Allowed</td><td>Allowed</td></tr>
     <tr><td><code>channel-post</code></td><td>Any channel</td><td>Member-scoped: only <code>grp-&lt;name&gt;</code> channels the worker belongs to</td></tr>
     <tr><td><code>spawn</code>, <code>launch</code>, <code>respawn</code>, <code>pool</code>, <code>spawn-kill</code></td><td>Allowed</td><td>Blocked (403 Refused)</td></tr>
-    <tr><td><code>group manage</code>, <code>acl set</code>, <code>role-grant</code>, <code>prune</code>, <code>hold</code></td><td>Allowed</td><td>Blocked (403 Refused)</td></tr>
-    <tr><td><code>relay pair issue / devices / revoke</code></td><td>Allowed</td><td>Blocked (403 Refused)</td></tr>
+    <tr><td><code>group create|restrict</code>, <code>acl set</code>, <code>role-grant</code>, <code>prune</code>, <code>hold</code></td><td>Allowed</td><td>Blocked (403 Refused)</td></tr>
+    <tr><td><code>relay pair / devices / revoke-device</code></td><td>Allowed</td><td>Blocked (403 Refused)</td></tr>
   </tbody>
 </table>
 
@@ -462,7 +474,7 @@ docker run --rm --network none \
    Writers ──────▶│   PRIMARY   │◀────── Writers
    (sync push,    │ serve       │
     spawn/launch) └──────┬──────┘
-                         │ Standby-initiated sync pull (--relay-interval 5s)
+                         │ Standby-initiated sync pull (--relay-interval 5)
                   ┌──────▼──────┐
    Readers ──────▶│   STANDBY   │◀────── Readers
    (GET manifest/ │ serve       │
@@ -489,7 +501,7 @@ CREWBUS_DIR=/var/boards/replica.crewbus \
 <ol>
   <li>Ensure the previous primary is stopped and cannot accept writes.</li>
   <li>Promote the standby relay to primary:
-    <pre><code>crewbus relay promote --from orchestrator</code></pre>
+    <pre><code>crewbus relay promote [--force] [--fence &lt;path-or-url&gt;]</code></pre>
   </li>
   <li>Update DNS or load-balancer routes to direct traffic to the newly promoted relay.</li>
 </ol>
@@ -548,7 +560,7 @@ CREWBUS_DIR=/var/boards/replica.crewbus \
 </table>
 
 <h3 id="when-not-to-use">When NOT to use crewbus</h3>
-<p>crewbus is purpose-built as a lightweight local DM bus for multi-agent workflows. It is NOT the optimal choice when:</p>
+<p>crewbus is purpose-built as a local-first collaboration layer for multi-agent workflows. It is NOT the optimal choice when:</p>
 <ul>
   <li><strong>You only need parent-to-subagent delegation in a single harness:</strong> Built-in subagents (e.g., Claude Code subagents or Antigravity subagents) are simpler when helpers do not need peer-to-peer side-channels or persistent lifecycles beyond the parent task.</li>
   <li><strong>You require thousands of concurrent live processes:</strong> crewbus <code>spawn</code> boots a real AI harness process per worker. Live processes should be budgeted like compute. For massive clusters (1,000+ simultaneous agents), use dedicated distributed container orchestrators (e.g. Kubernetes).</li>
@@ -556,7 +568,7 @@ CREWBUS_DIR=/var/boards/replica.crewbus \
   <li><strong>You are running untrusted agents on a single shared board directory:</strong> While token authentication prevents CLI impersonation, local filesystem access to <code>.crewbus/</code> is unsegmented. For untrusted code execution, use container isolation with dedicated board directories per trust boundary.</li>
 </ul>
 
-<footer>crewbus documentation · v11.5.1 tree · zero dependencies, node ≥18 · MIT</footer>
+<footer>crewbus documentation · v11.5.2 tree · zero dependencies, node ≥18 · MIT</footer>
 
 </main>
 </div>
@@ -565,6 +577,143 @@ CREWBUS_DIR=/var/boards/replica.crewbus \
 var m={};L.forEach(function(a){m[a.getAttribute('href').slice(1)]=a});
 var o=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){L.forEach(function(a){a.classList.remove('on')});var a=m[e.target.id];if(a)a.classList.add('on')}})},{rootMargin:'0px 0px -70% 0px'});
 document.querySelectorAll('h2[id]').forEach(function(h){o.observe(h)})})();
+</script>
+<script>
+(function(){
+  var box=document.getElementById('doc-search-box');
+  var input=document.getElementById('doc-search-input');
+  var out=document.getElementById('doc-search-results');
+  if(!box||!input||!out)return;
+  var main=document.querySelector('main');
+  var entries=[];
+  [].slice.call(main.querySelectorAll('h2[id],h3[id]')).forEach(function(h){
+    var parts=[];
+    var n=h.nextElementSibling;
+    while(n&&!/^H[23]$/.test(n.tagName)){parts.push(n.textContent||'');n=n.nextElementSibling}
+    entries.push({id:h.id,title:(h.textContent||'').replace(/\s+/g,' ').trim(),text:parts.join(' ').replace(/\s+/g,' ').trim()});
+  });
+  var active=-1,results=[];
+  function mark(text,q){
+    var frag=document.createDocumentFragment();
+    var lower=String(text).toLowerCase(),ql=q.toLowerCase(),i=0;
+    while(true){
+      var j=lower.indexOf(ql,i);
+      if(j<0){frag.appendChild(document.createTextNode(String(text).slice(i)));break}
+      if(j>i)frag.appendChild(document.createTextNode(String(text).slice(i,j)));
+      var m=document.createElement('mark');
+      m.textContent=String(text).slice(j,j+q.length);
+      frag.appendChild(m);
+      i=j+q.length;
+    }
+    return frag;
+  }
+  function snippet(text,q){
+    var s=String(text),lower=s.toLowerCase(),i=lower.indexOf(q.toLowerCase());
+    if(i<0)return s.slice(0,140);
+    var start=Math.max(0,i-50),end=Math.min(s.length,i+q.length+90);
+    return (start>0?'… ':'')+s.slice(start,end)+(end<s.length?' …':'');
+  }
+  function close(){
+    out.hidden=true;
+    out.textContent='';
+    results=[];
+    active=-1;
+    input.setAttribute('aria-expanded','false');
+  }
+  function render(raw){
+    var q=raw.replace(/\s+/g,' ').trim();
+    results=[];
+    out.textContent='';
+    if(!q){close();return}
+    var ql=q.toLowerCase();
+    entries.forEach(function(e){
+      var hay=(e.title+' '+e.text).toLowerCase(),score=0;
+      if(e.title.toLowerCase().indexOf(ql)>=0)score+=10;
+      if(hay.indexOf(ql)>=0)score+=1;
+      if(score)results.push({e:e,score:score});
+    });
+    results.sort(function(a,b){return b.score-a.score});
+    var total=results.length;
+    results=results.slice(0,8);
+    if(!results.length){
+      var empty=document.createElement('div');
+      empty.className='search-empty';
+      empty.textContent='No matches for “'+q+'”';
+      out.appendChild(empty);
+      out.hidden=false;
+      input.setAttribute('aria-expanded','true');
+      return;
+    }
+    var meta=document.createElement('div');
+    meta.className='search-meta';
+    meta.innerHTML='<span>'+(total>8?'Top 8 of '+total:total)+' result'+(total===1?'':'s')+'</span><span>Enter to open</span>';
+    out.appendChild(meta);
+    results.forEach(function(r){
+      var a=document.createElement('a');
+      a.className='search-item';
+      a.href='#'+r.e.id;
+      var t=document.createElement('div');
+      t.className='search-item-title';
+      t.appendChild(mark(r.e.title,q));
+      a.appendChild(t);
+      var d=document.createElement('div');
+      d.className='search-item-snippet';
+      d.appendChild(mark(snippet(r.e.text||r.e.title,q),q));
+      a.appendChild(d);
+      a.addEventListener('click',function(){close()});
+      out.appendChild(a);
+    });
+    var foot=document.createElement('div');
+    foot.className='search-footer';
+    foot.innerHTML='<span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>Esc</kbd> close</span>';
+    out.appendChild(foot);
+    out.hidden=false;
+    input.setAttribute('aria-expanded','true');
+    active=-1;
+  }
+  function setActive(i){
+    var items=out.querySelectorAll('.search-item');
+    if(!items.length)return;
+    active=(i+items.length)%items.length;
+    [].slice.call(items).forEach(function(a,n){a.classList.toggle('active',n===active)});
+    try{items[active].scrollIntoView({block:'nearest'})}catch(_){}
+  }
+  function openResult(i){
+    var a=out.querySelectorAll('.search-item')[i];
+    if(!a)return;
+    location.hash=a.getAttribute('href');
+    close();
+    input.blur();
+  }
+  function highlight(){
+    var h=document.getElementById(location.hash.slice(1));
+    if(!h)return;
+    h.classList.remove('target-highlight');
+    void h.offsetWidth;
+    h.classList.add('target-highlight');
+    setTimeout(function(){h.classList.remove('target-highlight')},2000);
+  }
+  input.addEventListener('input',function(){render(input.value)});
+  input.addEventListener('focus',function(){if(input.value.trim())render(input.value)});
+  input.addEventListener('keydown',function(e){
+    if(e.key==='ArrowDown'){e.preventDefault();setActive(active+1)}
+    else if(e.key==='ArrowUp'){e.preventDefault();setActive(active-1)}
+    else if(e.key==='Enter'&&results.length){e.preventDefault();openResult(active>=0?active:0)}
+    else if(e.key==='Escape'){e.preventDefault();close();input.blur()}
+  });
+  document.addEventListener('keydown',function(e){
+    var tag=(e.target.tagName||'').toLowerCase();
+    var typing=tag==='input'||tag==='textarea'||e.target.isContentEditable;
+    if((e.key==='/'&&!typing)||((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k')){
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+  });
+  document.addEventListener('click',function(e){if(!box.contains(e.target))close()});
+  window.addEventListener('hashchange',highlight);
+  if(location.hash)setTimeout(highlight,0);
+})();
 </script>
 </body>
 </html>

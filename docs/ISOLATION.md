@@ -1,8 +1,8 @@
 # Container Isolation & Sandboxing
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#container-isolation`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#container-isolation)
-> - Canonical Markdown Reference: [`docs/SECURITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/SECURITY.md)
+> - Interactive Single-Page Guide: [`documentation.html#container-isolation`](../documentation.html#container-isolation)
+> - Canonical Markdown Reference: [`docs/SECURITY.md`](SECURITY.md)
 
 ---
 

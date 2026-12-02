@@ -1,8 +1,8 @@
 # Long-Running Tasks Playbook
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#delivery`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#delivery)
-> - Canonical Markdown Reference: [`docs/ARCHITECTURE.md`](file:///C:/Users/Surface/Documents/crewbus/docs/ARCHITECTURE.md)
+> - Interactive Single-Page Guide: [`documentation.html#delivery`](../documentation.html#delivery)
+> - Canonical Markdown Reference: [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)
 
 ---
 

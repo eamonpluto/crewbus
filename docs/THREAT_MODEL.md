@@ -1,8 +1,8 @@
 # Threat Model & Trust Boundaries
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#threat-model`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#threat-model)
-> - Canonical Markdown Reference: [`docs/SECURITY.md`](file:///C:/Users/Surface/Documents/crewbus/docs/SECURITY.md)
+> - Interactive Single-Page Guide: [`documentation.html#threat-model`](../documentation.html#threat-model)
+> - Canonical Markdown Reference: [`docs/SECURITY.md`](SECURITY.md)
 
 ---
 

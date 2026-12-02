@@ -1,8 +1,8 @@
 # Multi-Tenancy & Board Partitioning
 
 > **Consolidated Documentation:** This guide has been consolidated into the unified crewbus documentation:
-> - Interactive Single-Page Guide: [`documentation.html#trust`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#trust)
-> - Canonical Markdown Reference: [`docs/ARCHITECTURE.md`](file:///C:/Users/Surface/Documents/crewbus/docs/ARCHITECTURE.md)
+> - Interactive Single-Page Guide: [`documentation.html#trust`](../documentation.html#trust)
+> - Canonical Markdown Reference: [`docs/ARCHITECTURE.md`](ARCHITECTURE.md)
 
 ---
 

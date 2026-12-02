@@ -1,4 +1,4 @@
-> **Unified Documentation:** See [`documentation.html#delivery`](file:///C:/Users/Surface/Documents/crewbus/documentation.html#delivery) and [`docs/ARCHITECTURE.md`](file:///C:/Users/Surface/Documents/crewbus/docs/ARCHITECTURE.md).
+> **Unified Documentation:** See [`documentation.html#delivery`](../documentation.html#delivery) and [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
 
 # Delivery semantics
 
@@ -164,10 +164,11 @@ terminates everything when the whole run is lost.
   that stay addressable. `spawn-status` shows the recorded lifetime.
 - Either way: **finished workers' DMs are files** — `inbox --from <name>`
   reads them after the process is gone.
-- **Session-id capture (respawn prerequisite).** Spawn boots the four
+- **Session-id capture (respawn prerequisite).** Spawn boots the five
   JSON-output harnesses with machine-readable logs (`opencode run
   --format json`, `claude -p --output-format json`, `grok
-  --output-format json`, `codex exec --json`) so the harness session id
+  --output-format json`, `codex exec --json`, `qwen --output-format
+  json`) so the harness session id
   can be recovered from the worker log. `spawn-status` lazily extracts it
   into `worker-sessions/<name>.json` (kept beside — not inside — the
   agent doc, so presence heartbeats can never wipe it; machine-local,
@@ -178,7 +179,7 @@ terminates everything when the whole run is lost.
   worker killed before emitting anything (notably grok, whose id only
   arrives end-of-run). Where the CLI supports creating with an id,
   `bootWorker` mints a UUID and passes it in (`claude --session-id`,
-  grok `-s`), so the binding holds a resumable id from boot. opencode
+  grok `-s`, qwen `--session-id`), so the binding holds a resumable id from boot. opencode
   has no pre-set flag (its id arrives in the first stream event — the
   residual window is milliseconds); codex relies on `thread.started`;
   cursor/agy offer neither.
@@ -186,7 +187,7 @@ terminates everything when the whole run is lost.
   worker in its *same* harness conversation: `opencode run --session`,
   `claude -p --resume` (+ `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1` so a
   killed turn continues), `codex exec resume`, `grok -r`, agy
-  `--conversation`, cursor `--resume`; `--fresh` re-boots fresh without
+  `--conversation`, cursor `--resume`, qwen `--resume`; `--fresh` re-boots fresh without
   prior conversation continuity. The catch-up brief points at the original prompt file
   and threads the same reply id, so the worker continues instead of
   restarting; codex points at the catch-up file itself (its positional

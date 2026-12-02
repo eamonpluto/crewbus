@@ -1,5 +1,13 @@
 # Changelog
 
+## 11.5.2
+
+Documentation accuracy and collaboration-layer positioning pass. No runtime behavior changes.
+
+- **CLI docs corrected**: `launch` no longer documents `--from`, `relay pair qr` documents `--from <orchestrator>`, RBAC tables use the real `group`/`relay` actions, and harness counts/qwen session capture now match the CLI.
+- **Positioning aligned**: replaced DM-bus framing with the collaboration-layer/board model across `README.md`, `documentation.html`, `index.html`, `AGENTS.template.md`, and `docs/`.
+- **Portable docs**: converted absolute `file:///` links to relative paths and verified all anchors and internal links.
+
 ## 11.5.1
 
 Performance optimization for board snapshots and mobile client network resilience.

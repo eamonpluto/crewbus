@@ -1,4 +1,4 @@
-// .opencode/plugins/dm-watch.js — inject DMs into context (crewbus DM-only v2).
+// .opencode/plugins/dm-watch.js — inject DMs into context (crewbus v2).
 // Watches <board>/dm/<agent>/*.json + <board>/broadcast/*.json (addressed to
 // <agent> or @all) and delivers new messages to the live opencode session
 // registered for <agent> via client.session.promptAsync.

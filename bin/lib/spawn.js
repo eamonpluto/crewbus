@@ -657,9 +657,10 @@ export function formatSpawnCmd(t) { // line 4175
 
 // Harness session-id capture (respawn prerequisite).
 // Spawned workers are detached: the parent learns the pid at boot, but the
-// harness session id only appears in the worker's own log output. The three
+// harness session id only appears in the worker's own log output. The five
 // JSON-output harnesses (opencode --format json, claude --output-format
-// json, grok --output-format json, codex exec --json) all report it under a
+// json, grok --output-format json, codex exec --json, qwen --output-format
+// json) all report it under a
 // session-ish key; cursor/agy print no stable id on stdout, so capture stays
 // null there until their CLIs grow one (see docs/COMPATIBILITY.md).
 // `harness` selects nothing yet — reserved for per-harness shapes in the
@@ -1170,7 +1171,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
     process.stderr.write(`crewbus: scrubbed ${scrub.scrubbed.length} credential var(s) from ${to}'s environment (${scrub.scrubbed.slice(0, 5).join(", ")}${scrub.scrubbed.length > 5 ? ", …" : ""}) — --keep-env to inherit, --allow-env to keep listed names\n`);
   }
   // Pre-assign the harness session id where the CLI supports creating with
-  // one (claude --session-id, grok -s): the binding then holds a resumable
+  // one (claude --session-id, grok -s, qwen --session-id): the binding then holds a resumable
   // id from boot, even if the worker dies before emitting any output — the
   // mid-run-kill case log parsing can never cover. Explicit override wins
   // (tests); otherwise mint fresh. opencode/codex rely on log parsing

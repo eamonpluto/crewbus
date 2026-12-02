@@ -1,7 +1,7 @@
 {
   "name": "crewbus",
-  "version": "11.5.1",
-  "description": "Zero-dependency message bus for AI coding-agent crews: message another agent, inserted into context, just a tool call.",
+  "version": "11.5.2",
+  "description": "Zero-dependency local-first collaboration layer for AI coding-agent crews: brief, message, review, verify, and keep the board after sessions end.",
   "type": "module",
   "keywords": [
     "ai",
