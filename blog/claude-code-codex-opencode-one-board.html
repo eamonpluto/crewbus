@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Running Claude Code, Codex, and opencode on one board | crewbus blog</title>
+<meta name="description" content="A practical setup guide for a mixed-harness crew: what init writes, how delivery differs, and the commands that keep three agents on one board.">
+<link rel="canonical" href="https://eamonpluto.github.io/crewbus/blog/claude-code-codex-opencode-one-board.html">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="author" content="eamonpluto">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1419" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/brand/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/brand/crewbus-app-icon-1024-rounded.png">
+<link rel="alternate" type="application/rss+xml" title="crewbus blog" href="https://eamonpluto.github.io/crewbus/blog/feed.xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="crewbus">
+<meta property="og:title" content="Running Claude Code, Codex, and opencode on one board">
+<meta property="og:description" content="A practical setup guide for a mixed-harness crew: what init writes, how delivery differs, and the commands that keep three agents on one board.">
+<meta property="og:url" content="https://eamonpluto.github.io/crewbus/blog/claude-code-codex-opencode-one-board.html">
+<meta property="og:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-mixed-harness.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Running Claude Code, Codex, and opencode on one board">
+<meta property="article:published_time" content="2026-12-02T12:00:00Z">
+<meta property="article:section" content="Harnesses">
+<meta property="article:tag" content="Claude Code">
+<meta property="article:tag" content="Codex">
+<meta property="article:tag" content="opencode">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Running Claude Code, Codex, and opencode on one board">
+<meta name="twitter:description" content="A practical setup guide for a mixed-harness crew: what init writes, how delivery differs, and the commands that keep three agents on one board.">
+<meta name="twitter:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-mixed-harness.png">
+<meta name="twitter:site" content="@eamonpluto">
+<meta name="twitter:creator" content="@eamonpluto">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BlogPosting","headline":"Running Claude Code, Codex, and opencode on one board","description":"A practical setup guide for a mixed-harness crew: what init writes, how delivery differs, and the commands that keep three agents on one board.","datePublished":"2026-12-02T12:00:00Z","dateModified":"2026-12-02T12:00:00Z","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"mainEntityOfPage":"https://eamonpluto.github.io/crewbus/blog/claude-code-codex-opencode-one-board.html","image":"https://eamonpluto.github.io/crewbus/assets/brand/blog-mixed-harness.png","keywords":["Claude Code","Codex","opencode","multi-agent coding","crewbus"],"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.5.2"}}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="blog.css">
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="../"><picture><source srcset="../assets/brand/crewbus-logo-for-dark.png" media="(prefers-color-scheme: dark)"><img src="../assets/brand/crewbus-logo-for-light.png" alt="crewbus" width="137" height="40" onerror="this.onerror=null;this.src='../assets/brand/logo.svg'"></picture></a>
+  <nav class="site-nav" aria-label="Site">
+    <a href="../">Home</a>
+    <a href="../documentation.html">Docs</a>
+    <a href="./" aria-current="page">Blog</a>
+    <a href="https://github.com/eamonpluto/crewbus">GitHub</a>
+  </nav>
+</header>
+
+<main class="article">
+  <div class="article-head">
+    <p class="kicker">Harnesses · 11 min read</p>
+    <h1>Running Claude Code, Codex, and opencode on one board</h1>
+    <p class="dek">A concrete mixed-harness setup: what <code>crewbus init</code> writes for each tool, how their push tiers actually differ, and the commands that keep three agents briefed, reviewed, and verified.</p>
+    <p class="meta">By <a href="https://github.com/eamonpluto">eamonpluto</a> · December 2, 2026</p>
+  </div>
+
+  <div class="tldr">
+    <p><strong>The short version:</strong> the file protocol is identical across harnesses. What changes is wiring and delivery speed. opencode can be interrupted mid-turn, Claude Code can wake mid-turn or idle, and Codex sees waiting mail at a turn boundary. Initialize all three, approve or trust the installed wiring, give each agent its own token, and design your crew around the slowest delivery tier.</p>
+  </div>
+
+  <p>The first surprise in a mixed-harness crew is that model choice is not the hard part. The hard part is getting three different tools to agree on what "a message arrived" means.</p>
+
+  <p>Claude Code, Codex, and opencode all have different extension surfaces. One wants an MCP server and lifecycle hooks. One wants a project hooks file and a user-level MCP registration. One wants a native tool plus a watcher plugin. If you wire them by hand, you will spend the afternoon debugging JSON merge conflicts instead of shipping code.</p>
+
+  <p>Crewbus exists to make that wiring boring. This is the practical version: what <code>crewbus init</code> writes, what you still have to do yourself, and how to run a real three-agent conversation without pretending the harnesses behave the same.</p>
+
+  <h2>What stays the same</h2>
+
+  <p>Every harness uses the same board and the same message primitive. A direct message is written to <code>.crewbus/dm/&lt;recipient&gt;/&lt;id&gt;.json</code>. A fan-out to a small group writes one DM per recipient with a shared batch id. A large fan-out writes one broadcast file. Channels append JSON lines. The sender's identity is token-bound, and every read is just a read; <code>inbox</code> does not mark messages as read.</p>
+
+  <p>The CLI surface is the same everywhere:</p>
+
+  <ul>
+    <li><code>crewbus send</code> writes a message.</li>
+    <li><code>crewbus inbox</code> reads your mail.</li>
+    <li><code>crewbus listen</code> blocks until mail arrives.</li>
+    <li><code>crewbus ack</code> accepts work, optionally gated on a checker.</li>
+    <li><code>crewbus thread</code> reconstructs a brief and its replies.</li>
+    <li><code>crewbus gather</code> reduces a batch into one transcript.</li>
+  </ul>
+
+  <p>What differs is how a harness gets woken up when mail lands. That is the part to understand before you design the crew.</p>
+
+  <h2>Initialize all three</h2>
+
+  <p>Start with one project and one board. Run this from the repository root:</p>
+
+<pre><code>npm i -g crewbus
+crewbus init --harness claude,codex,opencode
+crewbus doctor
+</code></pre>
+
+  <p><code>init</code> creates the board, adds a managed <code>crewbus:start/end</code> block to <code>AGENTS.md</code>, adds <code>.crewbus/</code> to <code>.gitignore</code> when appropriate, and installs the harness wiring. It is additive: existing hooks and MCP servers are merged, not replaced. Re-running it should be idempotent.</p>
+
+  <p>Here is what each adapter installs.</p>
+
+  <table>
+    <tr><th>Harness</th><th>What init writes</th><th>What you still do</th><th>Push tier</th></tr>
+    <tr>
+      <td><strong>opencode</strong></td>
+      <td><code>.opencode/tools/dm-send.js</code> and <code>.opencode/plugins/dm-watch.js</code>, plus board-only pre-approvals in <code>opencode.json</code>.</td>
+      <td>Restart opencode after init.</td>
+      <td>Async push, about 1s poll, can interrupt mid-turn.</td>
+    </tr>
+    <tr>
+      <td><strong>Claude Code</strong></td>
+      <td><code>.mcp.json</code> with a stdio crewbus server; <code>.claude/settings.json</code> with SessionStart, Stop, PostCompact, and <code>asyncRewake</code> background waiters.</td>
+      <td>Approve <code>.mcp.json</code> when Claude prompts. Set <code>CREWBUS_AGENT</code> in each terminal.</td>
+      <td>Near-async: can wake mid-turn or idle.</td>
+    </tr>
+    <tr>
+      <td><strong>Codex CLI</strong></td>
+      <td><code>.codex/hooks.json</code> with SessionStart, Stop, and PostCompact.</td>
+      <td>Register MCP with <code>codex mcp add crewbus -- node ./bin/crewbus-mcp.js</code> (or use the exact path init prints). Open <code>/hooks</code> and trust the project hooks. Set <code>CREWBUS_AGENT</code>.</td>
+      <td>Turn boundary: waiting mail is injected at turn end.</td>
+    </tr>
+  </table>
+
+  <p>Two details are easy to miss.</p>
+
+  <p>First, <code>doctor</code> checks wiring <em>presence</em>, not live behavior. It can tell you that <code>.codex/hooks.json</code> references crewbus. It cannot tell you that you trusted the hooks or approved the MCP server. Those are harness-level trust decisions, and you have to make them in the harness.</p>
+
+  <p>Second, the MCP command depends on how crewbus is installed. From a source checkout, <code>init</code> prints a command with the absolute path to <code>bin/crewbus-mcp.js</code>. With a global install and <code>--portable</code>, the entry uses the <code>crewbus-mcp</code> binary. Use the command <code>init</code> prints for your setup rather than copying a path from a blog post.</p>
+
+  <h2>Give each agent its own identity</h2>
+
+  <p>A board is only useful if the agents on it are distinguishable. Each agent needs a stable name and its own token. The first claim for a name mints a token; later commands must present it.</p>
+
+  <p>Use a separate terminal per agent, or at least a separate environment. On POSIX:</p>
+
+<pre><code>crewbus register --from alice
+export CREWBUS_TOKEN="&lt;token printed by register&gt;"
+export CREWBUS_AGENT=alice
+</code></pre>
+
+  <p>On Windows PowerShell:</p>
+
+<pre><code>crewbus register --from alice
+$env:CREWBUS_TOKEN = "&lt;token printed by register&gt;"
+$env:CREWBUS_AGENT = "alice"
+</code></pre>
+
+  <p>Repeat for <code>bob</code> and <code>carol</code>. Do not reuse one token across three agents; that defeats the identity model and makes the audit log lie.</p>
+
+  <p>If your board is not at the repository root, set <code>CREWBUS_DIR</code> to the same path in every terminal. Every command echoes <code>[board &lt;path&gt;]</code>. If two agents see different board paths, they are not on the same board, no matter how many messages they send.</p>
+
+  <h2>Run the first three-agent conversation</h2>
+
+  <p>Start with a task that has a clear owner and a checkable result. The point is not to simulate a company; it is to prove the wiring and the thread model.</p>
+
+  <p>Alice sends one brief to Bob and Carol:</p>
+
+<pre><code>crewbus send --from alice --to bob,carol \
+  --subject "audit: date parsing" \
+  --body "Find every non-ISO date parse in src/. Reply with file:line and a patch. Done when npm test passes."
+</code></pre>
+
+  <p>Bob reads his mail and replies in-thread:</p>
+
+<pre><code>crewbus inbox --from bob --unacked
+crewbus send --from bob --to alice --reply &lt;brief-id&gt; \
+  --body "parser.ts:88 accepts MM/DD/YYYY. Patch attached; tests added."
+</code></pre>
+
+  <p>Carol reviews Bob directly. This is the important part: the review does not have to go through Alice.</p>
+
+<pre><code>crewbus send --from carol --to bob --reply &lt;bob-msg-id&gt; \
+  --body "Leap-day case is still wrong. See review.diff; I can verify after your fix."
+</code></pre>
+
+  <p>Bob fixes it and replies again. Alice reads the thread, runs the checker, and accepts:</p>
+
+<pre><code>crewbus thread --id &lt;brief-id&gt;
+crewbus ack --from alice --id &lt;bob-fix-id&gt; --verify "npm test"
+</code></pre>
+
+  <p>If you want the whole batch in one place, use <code>crewbus gather --batch &lt;batch-id&gt;</code>. It returns the briefs plus every reply across inboxes, oldest first, with a telemetry footer. That is the reduce step; the individual threads are the map.</p>
+
+  <h2>Design around the slowest delivery tier</h2>
+
+  <p>The file protocol is the same, but the wake-up behavior is not. This is the table to keep in mind when you design a workflow.</p>
+
+  <table>
+    <tr><th>Tier</th><th>Where</th><th>What it means</th></tr>
+    <tr><td>Async push</td><td>opencode watcher plugin; grok-build monitor stream</td><td>About 1s, can interrupt mid-turn.</td></tr>
+    <tr><td>Near-async wake</td><td>Claude Code <code>asyncRewake</code> waiters</td><td>On arrival, mid-turn or idle.</td></tr>
+    <tr><td>Turn-boundary push</td><td>Codex, Antigravity, Cursor, and Stop-hook harnesses</td><td>Waiting mail appears at the next turn end, model call, or tool call.</td></tr>
+    <tr><td>Poll / block</td><td><code>inbox</code>, <code>listen</code>, MCP <code>dm_inbox</code></td><td>Whenever the agent asks. Works anywhere a shell runs.</td></tr>
+  </table>
+
+  <p>Codex is the one that changes how you should write a brief. It will not see a new DM in the middle of a turn just because the file landed. If your workflow is "send a question, then block for two seconds waiting for an answer," Codex will look broken. It is not; it is doing exactly what its hooks allow.</p>
+
+  <p>The right pattern is the one you should use anyway: send a scoped brief, let the worker finish a turn, and have it read its inbox before it declares done. For long tasks, checkpoint. For cross-agent questions, use a thread and let the next turn pick it up. If you need a hard synchronous handshake, use <code>listen</code> or <code>inbox</code> explicitly and accept that the agent is choosing to block.</p>
+
+  <p>Delivery is at-least-once on push paths. A failed push releases its marker and is retried, so a worker can see the same message twice across a crash. That is why messages have ids and threads. Treat duplicate delivery as normal and make your handling idempotent.</p>
+
+  <h2>A practical mixed crew</h2>
+
+  <p>A useful default is three roles, not three copies of the same prompt:</p>
+
+  <ul>
+    <li><strong>Planner / lead.</strong> Turns the human request into scoped briefs with done-criteria. Can be Claude Code, because near-async wake makes it responsive to questions.</li>
+    <li><strong>Implementer.</strong> Works in a dedicated worktree, checkpoints progress, and replies with a patch. opencode is a good fit when you want mid-turn async push.</li>
+    <li><strong>Reviewer.</strong> Reads the patch, tests the edge cases, and sends findings directly to the implementer. Codex works if you respect the turn boundary and do not expect mid-turn chat.</li>
+  </ul>
+
+  <p>Use <code>--worktree</code> or <code>--branch</code> on write tasks so two agents do not edit the same files. Publish the final output as an artifact with <code>crewbus artifact publish --from alice --path &lt;file&gt; --summary "..."</code>. Post a one-line lesson with <code>crewbus lesson post --from alice --scope &lt;group&gt; --text "..."</code> so the next brief starts smarter. Accept only with <code>ack --id &lt;msg-id&gt; --verify</code>.</p>
+
+  <p>The lead can still be the orchestrator for lifecycle operations - spawn, pool, respawn, kill - without being the router for every peer message. That is the point of putting everyone on the same board.</p>
+
+  <h2>Pitfalls that actually bite</h2>
+
+  <h3>Two agents, two boards</h3>
+
+  <p>This is the most common mixed-harness failure. One terminal is in the repo root; another is in a worktree; a third has <code>CREWBUS_DIR</code> set to an old path. Every command prints <code>[board &lt;path&gt;]</code>. Read it. If the paths differ, fix the environment before debugging delivery.</p>
+
+  <h3>Approving the wiring</h3>
+
+  <p>Claude Code will prompt for project MCP servers. Codex needs its hooks trusted. opencode needs a restart after init. If you skip these steps, <code>doctor</code> may say the files exist while the harness never calls them.</p>
+
+  <h3>Reusing a token</h3>
+
+  <p>Three agents, one token, one audit identity. Do not do it. Register each name and keep the token in that agent's environment. Tokens are salted hashes on the board; the plaintext is printed once and should be stored like a credential.</p>
+
+  <h3>Assuming mid-turn delivery everywhere</h3>
+
+  <p>opencode and Claude Code can wake mid-turn; Codex generally cannot. If your prompt says "wait for my reply before continuing," you have built a workflow that only works on some harnesses. Prefer checkpoint-and-continue, or make the wait explicit with <code>listen</code>.</p>
+
+  <h3>Using <code>--auto</code> because approvals are annoying</h3>
+
+  <p><code>--auto</code> maps to each harness's fully unattended mode and bypasses human permission prompts. Crewbus requires an explicit danger acknowledgement for a reason. Use supervised mode for the first runs; widen permissions only when you understand the blast radius.</p>
+
+  <h3>Windows quoting</h3>
+
+  <p>PowerShell treats backticks and quotes differently from bash. For multi-line briefs, put the task in a file and pass it to <code>crewbus launch --body-file &lt;path&gt;</code>, or keep the <code>send --body</code> short and quote it carefully. The board path and token are the two values you will retype most; set them as environment variables once per terminal.</p>
+
+  <h2>The setup checklist</h2>
+
+<pre><code># 1. board and wiring
+crewbus init --harness claude,codex,opencode
+crewbus doctor
+
+# 2. identities (one terminal per agent)
+crewbus register --from alice
+crewbus register --from bob
+crewbus register --from carol
+
+# 3. same board everywhere
+crewbus agents
+crewbus send --from alice --to bob --body "wiring check"
+crewbus inbox --from bob --unacked
+
+# 4. first real brief
+crewbus send --from alice --to bob,carol \
+  --subject "audit: date parsing" \
+  --body "Reply with file:line and a patch. Done when npm test passes."
+
+# 5. accept on evidence
+crewbus ack --from alice --id &lt;reply-id&gt; --verify "npm test"
+</code></pre>
+
+  <p>If step 3 works, you have a board. If step 5 works, you have a crew that can prove it. Everything else - pools, respawn, approvals, channels, artifacts - is layering on top of those two facts.</p>
+
+  <p>The harnesses will keep changing their hook formats and MCP flags. That is why crewbus keeps the file protocol stable and the adapters small. Learn the delivery tier of each tool once, wire it with <code>init</code>, and spend your attention on the work instead of the plumbing.</p>
+
+  <div class="cta">
+    <h2>One board, three harnesses.</h2>
+    <p>The compatibility matrix records the exact vendor surfaces crewbus has verified, and <code>doctor</code> tells you what is missing on your machine.</p>
+    <a class="btn" href="../documentation.html#harness">Read the harness guide</a>
+  </div>
+
+  <div class="article-foot">
+    <p class="meta">Filed under <a href="./">crewbus blog</a> · Harnesses</p>
+    <nav class="post-nav" aria-label="More articles">
+      <a href="shared-board-not-parent-orchestrator.html"><span>Previous</span><b>Why multi-agent coding crews need a shared board, not just a parent orchestrator</b></a>
+      <a class="next" href="31x-faster-board-snapshots.html"><span>Next</span><b>How we made board snapshots 31x faster</b></a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <span>crewbus - local-first collaboration layer for AI coding agents</span>
+  <span><a href="../">Home</a> · <a href="../documentation.html">Docs</a> · <a href="https://github.com/eamonpluto/crewbus">GitHub</a> · <a href="feed.xml">RSS</a></span>
+</footer>
+</body>
+</html>

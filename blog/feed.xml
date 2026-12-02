@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>crewbus blog</title>
+    <link>https://eamonpluto.github.io/crewbus/blog/</link>
+    <description>Practical notes on multi-agent coding crews, mixed harnesses, and the local-first board behind crewbus.</description>
+    <language>en</language>
+    <lastBuildDate>Wed, 02 Dec 2026 12:00:00 +0000</lastBuildDate>
+    <atom:link href="https://eamonpluto.github.io/crewbus/blog/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>Why multi-agent coding crews need a shared board, not just a parent orchestrator</title>
+      <link>https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html</link>
+      <guid isPermaLink="true">https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html</guid>
+      <pubDate>Wed, 02 Dec 2026 12:00:00 +0000</pubDate>
+      <category>Architecture</category>
+      <description>A parent orchestrator routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.</description>
+    </item>
+    <item>
+      <title>Running Claude Code, Codex, and opencode on one board</title>
+      <link>https://eamonpluto.github.io/crewbus/blog/claude-code-codex-opencode-one-board.html</link>
+      <guid isPermaLink="true">https://eamonpluto.github.io/crewbus/blog/claude-code-codex-opencode-one-board.html</guid>
+      <pubDate>Wed, 02 Dec 2026 12:00:00 +0000</pubDate>
+      <category>Harnesses</category>
+      <description>A practical setup guide for a mixed-harness crew: what init writes, how delivery differs, and the commands that keep three agents on one board.</description>
+    </item>
+    <item>
+      <title>How we made board snapshots 31x faster</title>
+      <link>https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html</link>
+      <guid isPermaLink="true">https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html</guid>
+      <pubDate>Wed, 02 Dec 2026 12:00:00 +0000</pubDate>
+      <category>Performance</category>
+      <description>The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.</description>
+    </item>
+  </channel>
+</rss>

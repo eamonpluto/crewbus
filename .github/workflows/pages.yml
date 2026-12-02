@@ -31,9 +31,8 @@ jobs:
         run: |
           mkdir -p _site
           touch _site/.nojekyll
-          cp index.html documentation.html _site/
-          cp -r assets _site/
-          cp -r docs _site/
+          cp index.html documentation.html robots.txt sitemap.xml _site/
+          cp -r assets docs blog _site/
           cp install.sh install.ps1 _site/ 2>/dev/null || true
 
       - name: Upload artifact

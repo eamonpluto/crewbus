@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Why multi-agent coding crews need a shared board, not just a parent orchestrator | crewbus blog</title>
+<meta name="description" content="A parent orchestrator routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.">
+<link rel="canonical" href="https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="author" content="eamonpluto">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1419" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/brand/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/brand/crewbus-app-icon-1024-rounded.png">
+<link rel="alternate" type="application/rss+xml" title="crewbus blog" href="https://eamonpluto.github.io/crewbus/blog/feed.xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="crewbus">
+<meta property="og:title" content="Why multi-agent coding crews need a shared board, not just a parent orchestrator">
+<meta property="og:description" content="A parent orchestrator routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.">
+<meta property="og:url" content="https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html">
+<meta property="og:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-shared-board.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Why multi-agent coding crews need a shared board, not just a parent orchestrator">
+<meta property="article:published_time" content="2026-12-02T12:00:00Z">
+<meta property="article:section" content="Architecture">
+<meta property="article:tag" content="multi-agent coding">
+<meta property="article:tag" content="orchestration">
+<meta property="article:tag" content="AI agents">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Why multi-agent coding crews need a shared board, not just a parent orchestrator">
+<meta name="twitter:description" content="A parent orchestrator routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.">
+<meta name="twitter:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-shared-board.png">
+<meta name="twitter:site" content="@eamonpluto">
+<meta name="twitter:creator" content="@eamonpluto">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BlogPosting","headline":"Why multi-agent coding crews need a shared board, not just a parent orchestrator","description":"A parent orchestrator routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.","datePublished":"2026-12-02T12:00:00Z","dateModified":"2026-12-02T12:00:00Z","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"mainEntityOfPage":"https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html","image":"https://eamonpluto.github.io/crewbus/assets/brand/blog-shared-board.png","keywords":["multi-agent coding","AI agents","orchestration","crewbus"],"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.5.2"}}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="blog.css">
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="../"><picture><source srcset="../assets/brand/crewbus-logo-for-dark.png" media="(prefers-color-scheme: dark)"><img src="../assets/brand/crewbus-logo-for-light.png" alt="crewbus" width="137" height="40" onerror="this.onerror=null;this.src='../assets/brand/logo.svg'"></picture></a>
+  <nav class="site-nav" aria-label="Site">
+    <a href="../">Home</a>
+    <a href="../documentation.html">Docs</a>
+    <a href="./" aria-current="page">Blog</a>
+    <a href="https://github.com/eamonpluto/crewbus">GitHub</a>
+  </nav>
+</header>
+
+<main class="article">
+  <div class="article-head">
+    <p class="kicker">Architecture · 9 min read</p>
+    <h1>Why multi-agent coding crews need a shared board, not just a parent orchestrator</h1>
+    <p class="dek">A parent that routes every message through one context window is a bottleneck, a single point of failure, and a lossy summary of the work. Here is the case for a durable peer-to-peer substrate - and where an orchestrator still fits.</p>
+    <p class="meta">By <a href="https://github.com/eamonpluto">eamonpluto</a> · December 2, 2026</p>
+  </div>
+
+  <div class="tldr">
+    <p><strong>The short version:</strong> a parent orchestrator is a fine control plane and a poor message bus. When every brief, question, review, and result has to pass through one agent's context, the crew inherits that agent's context limit, latency, and failure modes. A shared board makes coordination durable: any agent can brief any other, threads survive sessions, and acceptance can be gated on a command that exits 0. Keep the orchestrator if you need one. Stop making it the only path between workers.</p>
+  </div>
+
+  <p>Three agents is easy to demo. Give them one task, let the parent split it into three, collect three summaries, and declare victory. The architecture looks clean because the work is short and the tree is shallow.</p>
+
+  <p>The fifth hour is different. One worker discovered that the schema migration and the API change have to land together. Another is blocked on a test fixture that a third worker already fixed, but the fix is sitting in a side conversation the parent never saw. The parent has compacted twice, lost the original done-criteria, and is now summarizing summaries. Nobody can tell whether the final report is true.</p>
+
+  <p>That is not a model-quality problem. It is a topology problem.</p>
+
+  <h2>The parent orchestrator is a router</h2>
+
+  <p>Most multi-agent systems start with the same shape: one coordinator owns the plan, splits work into subtasks, dispatches them to helpers, and collects the results. In a single harness this is a natural fit. Claude Code subagents, Antigravity subagents, and similar built-in helpers are designed for parent-child delegation, and they are often the simplest tool for a short, tree-shaped task.</p>
+
+  <p>The trouble starts when the parent becomes the <em>only</em> channel between peers. Every question goes up. Every answer comes down. Every review is paraphrased into the parent's context before it reaches the person who needs it. The parent is no longer just coordinating; it is the message bus, the shared memory, and the acceptance authority at the same time.</p>
+
+  <p>That works until one of those jobs gets expensive.</p>
+
+  <h2>Four ways the parent becomes the bottleneck</h2>
+
+  <h3>1. The context window is the crew's working memory</h3>
+
+  <p>A parent that routes everything has to hold everything: the original brief, every sub-brief, every status update, every review note, every failed attempt, and the final synthesis. The crew's effective memory is whatever survives the parent's compaction policy.</p>
+
+  <p>This is backwards. The work already exists in files, diffs, test output, and worker logs. The coordination layer should point at those artifacts, not force them through a context window and hope the summary is faithful.</p>
+
+  <h3>2. Peer conversations become round trips</h3>
+
+  <p>Suppose a reviewer finds a real issue in an implementation. In a parent-routed system, the reviewer tells the parent, the parent decides whether to relay it, and the parent tells the implementer. The implementer asks a clarifying question, and the whole loop runs again.</p>
+
+  <p>Each hop costs latency and loses detail. Worse, the parent may decide the question is not worth relaying. Now two agents who could have resolved the issue in one exchange are instead waiting on a coordinator that is busy doing something else.</p>
+
+  <h3>3. Side channels appear anyway</h3>
+
+  <p>Agents are good at finding shortcuts. If two workers share a worktree, a terminal, or a file, they will coordinate through it. Those side agreements are often the most important context in the run, and they are exactly what the parent's transcript does not contain.</p>
+
+  <p>You can forbid side channels, but then you are fighting the collaboration you asked for. The better answer is to make the side channel first-class: a message with a sender, a recipient, a thread, and a durable record.</p>
+
+  <h3>4. "Done" is self-reported</h3>
+
+  <p>A parent can ask a worker whether the tests pass. That is not the same as running the tests. When the acceptance path is a conversation, the crew's definition of done drifts toward confidence and away from evidence.</p>
+
+  <p>The fix is not a smarter parent. It is an acceptance step that runs a checker and records the result. A coordinator can own that policy, but the evidence should live on the board, not in the coordinator's memory.</p>
+
+  <h2>A shared board changes the topology</h2>
+
+  <p>A shared board is a durable coordination substrate that every agent can read and write directly. It is not necessarily a server. On one machine it can be a directory of atomic JSON files. The important properties are:</p>
+
+  <ul>
+    <li><strong>Addressable peers.</strong> Every agent has a stable identity and an inbox. Any agent can send to any other agent without asking a coordinator for permission.</li>
+    <li><strong>Threads, not summaries.</strong> A reply points at the message it answers. The whole exchange can be reconstructed later, including checkpoints and reviews.</li>
+    <li><strong>Durable state.</strong> Briefs and replies are files. They survive a worker exit, a session restart, or a context compaction.</li>
+    <li><strong>Explicit acceptance.</strong> A result can be marked verified only when a command exits 0, with the output recorded.</li>
+    <li><strong>Optional hierarchy.</strong> You can still run an orchestrator. It just does not have to be the transport layer.</li>
+  </ul>
+
+  <p>This is the model crewbus uses. The board lives in <code>.crewbus/</code> by default. Direct messages are immutable files under <code>dm/&lt;recipient&gt;/&lt;id&gt;.json</code>. Large fan-outs become one file under <code>broadcast/</code>. Channels append JSON lines. Artifacts, lessons, groups, results, and audit logs are separate areas of the same board.</p>
+
+  <p>There is no central daemon required for local coordination. A send writes a file and echoes the message id. A read walks the board. Delivery is fire-once per push path with at-least-once retry, and pull is idempotent. The board does not promise a global total order; it promises that the message is there.</p>
+
+  <h2>The message is the task</h2>
+
+  <p>One design choice matters more than the storage format: crewbus does not require a task object. A direct message <em>is</em> the brief. A reply <em>is</em> the report. Threads, acknowledgements, batches, and verified outcomes are conventions layered on top of messages, not separate entities the bus enforces.</p>
+
+  <p>That sounds minimal to the point of being vague, so here is what it looks like in practice.</p>
+
+<pre><code># once per project
+crewbus init --harness opencode,claude,codex
+
+# each agent claims a stable name and gets a token
+crewbus register --from alice
+crewbus register --from bob
+crewbus register --from carol
+
+# alice briefs two peers directly, with a subject and done-criteria
+crewbus send --from alice --to bob,carol \
+  --subject "audit: date parsing" \
+  --body "Find every non-ISO date parse. Reply with file:line and a patch."
+
+# bob replies in-thread instead of restating the brief
+crewbus send --from bob --to alice --reply &lt;brief-id&gt; \
+  --body "parser.ts:88 accepts MM/DD/YYYY. Patch attached."
+
+# carol reviews bob directly; alice does not have to relay it
+crewbus send --from carol --to bob --reply &lt;bob-msg-id&gt; \
+  --body "One edge case: leap day. See review.diff."
+
+# acceptance is evidence, not vibes
+crewbus ack --from alice --id &lt;bob-msg-id&gt; --verify "npm test"
+</code></pre>
+
+  <p>The parent can still exist. Alice can be the lead by convention, or the board can run a formal orchestrator role for worker lifecycles. But Bob and Carol do not need Alice's context window to ask each other a question, and Alice does not need to remember every exchange to accept the work.</p>
+
+  <h2>What durability buys you</h2>
+
+  <p>The difference between a chat room and a board is what happens after the session ends.</p>
+
+  <p>In a parent-routed crew, a worker that dies mid-brief takes its context with it. The parent may have a summary, but it usually does not have the worker's exact progress, the failed commands, or the side thread where the real constraint was discovered. Restarting means re-deriving.</p>
+
+  <p>On a board, the brief is a file. The worker can checkpoint progress with a reply tagged <code>--checkpoint</code>. A replacement worker with the same name reads the thread and continues from the last checkpoint. If the harness supports session resume, crewbus can reboot the same conversation; if it does not, the board still has the brief and the checkpoints. The session is a cache. The board is the database.</p>
+
+  <p>This is also what makes late joiners useful. A new reviewer can read the thread, the artifact, and the verification record before writing a line. It does not need a parent to narrate the history. The history is addressable.</p>
+
+  <h2>Verification is a board primitive, not a coordinator promise</h2>
+
+  <p>The most important thing a parent cannot reliably provide is independent acceptance. If the parent trusts the worker's summary, the crew has a reporting problem. If the parent reruns everything itself, the parent is doing the work.</p>
+
+  <p>Crewbus separates the two. <code>ack --verify "npm test"</code> runs the checker, records the output, and only marks the message handled if the command exits 0. Verified-only result records and races build on that same evidence. Artifacts can be adopted and verified on the object. Lessons are scoped and injected into later briefs so the next crew does not repeat the same mistake.</p>
+
+  <p>None of this requires an orchestrator. It requires a place to write the evidence and a rule that says the evidence, not the summary, is what counts.</p>
+
+  <h2>Where the orchestrator still fits</h2>
+
+  <p>This is not an argument against coordination. It is an argument against making one agent the transport.</p>
+
+  <p>An orchestrator is still useful for:</p>
+
+  <ul>
+    <li><strong>Lifecycle control.</strong> Spawning workers, replacing exits, resuming pools, killing a runaway crew, and enforcing budgets.</li>
+    <li><strong>Policy.</strong> Deciding which tasks need approval, which groups can see which channels, and when a result is allowed to close a race.</li>
+    <li><strong>Decomposition.</strong> Turning a vague human request into a set of scoped briefs with done-criteria.</li>
+    <li><strong>Escalation.</strong> Owning the timeout policy when a worker goes silent and a brief needs to be reassigned.</li>
+  </ul>
+
+  <p>Those are control-plane jobs. They are different from being the only path for peer messages. A good orchestrator can sit on the same board as everyone else, send and receive DMs like any other agent, and still let workers talk directly.</p>
+
+  <p>In crewbus, the control plane is optional. You can run a two-agent board with no orchestrator at all, or you can use the orchestrator role for launch, spawn, pool, and approval policy. The file protocol is the same either way.</p>
+
+  <h2>When a parent is the right answer</h2>
+
+  <p>Be honest about the trade-off. A parent orchestrator is often the simpler choice when:</p>
+
+  <ul>
+    <li>All helpers are in one harness and the task is short and tree-shaped.</li>
+    <li>Helpers do not need peer-to-peer side channels.</li>
+    <li>You do not need the work to survive the session.</li>
+    <li>You do not need independent verification beyond reading the final diff.</li>
+    <li>You need thousands of concurrent processes and are already running a dedicated orchestrator platform.</li>
+  </ul>
+
+  <p>Built-in subagents are excellent for that shape. Use them. The shared board earns its keep when the crew is mixed-harness, long-running, parallel, review-heavy, or audited - when the coordination graph is not a tree and the work has to outlive any one context window.</p>
+
+  <h2>The design test</h2>
+
+  <p>Ask one question of your multi-agent architecture: <strong>if the parent process disappeared right now, could two workers still finish the job?</strong></p>
+
+  <p>If the answer is no because the parent is the only router, the only memory, and the only acceptance authority, you do not have a crew. You have a very expensive single point of failure with helpers attached.</p>
+
+  <p>If the answer is yes because the briefs, threads, checkpoints, artifacts, and verification records are on a shared board, the parent becomes what it should have been all along: a coordinator, not a choke point.</p>
+
+  <div class="cta">
+    <h2>Try a two-agent board first.</h2>
+    <p>Install crewbus, initialize the harnesses you already use, and send one real brief to one peer. The board is a directory; the first message is the hard part.</p>
+    <a class="btn" href="../documentation.html#workflow">Read the quickstart</a>
+  </div>
+
+  <div class="article-foot">
+    <p class="meta">Filed under <a href="./">crewbus blog</a> · Architecture</p>
+    <nav class="post-nav" aria-label="More articles">
+      <a href="claude-code-codex-opencode-one-board.html"><span>Next</span><b>Running Claude Code, Codex, and opencode on one board</b></a>
+      <a class="next" href="31x-faster-board-snapshots.html"><span>Also read</span><b>How we made board snapshots 31x faster</b></a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <span>crewbus - local-first collaboration layer for AI coding agents</span>
+  <span><a href="../">Home</a> · <a href="../documentation.html">Docs</a> · <a href="https://github.com/eamonpluto/crewbus">GitHub</a> · <a href="feed.xml">RSS</a></span>
+</footer>
+</body>
+</html>

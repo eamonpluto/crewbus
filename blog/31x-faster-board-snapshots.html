@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>How we made board snapshots 31x faster | crewbus blog</title>
+<meta name="description" content="The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.">
+<link rel="canonical" href="https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="author" content="eamonpluto">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1419" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/brand/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/brand/crewbus-app-icon-1024-rounded.png">
+<link rel="alternate" type="application/rss+xml" title="crewbus blog" href="https://eamonpluto.github.io/crewbus/blog/feed.xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="crewbus">
+<meta property="og:title" content="How we made board snapshots 31x faster">
+<meta property="og:description" content="The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.">
+<meta property="og:url" content="https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html">
+<meta property="og:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-31x.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="How we made board snapshots 31x faster">
+<meta property="article:published_time" content="2026-12-02T12:00:00Z">
+<meta property="article:section" content="Performance">
+<meta property="article:tag" content="performance">
+<meta property="article:tag" content="Node.js">
+<meta property="article:tag" content="filesystem">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How we made board snapshots 31x faster">
+<meta name="twitter:description" content="The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.">
+<meta name="twitter:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-31x.png">
+<meta name="twitter:site" content="@eamonpluto">
+<meta name="twitter:creator" content="@eamonpluto">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BlogPosting","headline":"How we made board snapshots 31x faster","description":"The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.","datePublished":"2026-12-02T12:00:00Z","dateModified":"2026-12-02T12:00:00Z","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"mainEntityOfPage":"https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html","image":"https://eamonpluto.github.io/crewbus/assets/brand/blog-31x.png","keywords":["performance","Node.js","filesystem","multi-agent coding","crewbus"],"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.5.2"}}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="blog.css">
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="../"><picture><source srcset="../assets/brand/crewbus-logo-for-dark.png" media="(prefers-color-scheme: dark)"><img src="../assets/brand/crewbus-logo-for-light.png" alt="crewbus" width="137" height="40" onerror="this.onerror=null;this.src='../assets/brand/logo.svg'"></picture></a>
+  <nav class="site-nav" aria-label="Site">
+    <a href="../">Home</a>
+    <a href="../documentation.html">Docs</a>
+    <a href="./" aria-current="page">Blog</a>
+    <a href="https://github.com/eamonpluto/crewbus">GitHub</a>
+  </nav>
+</header>
+
+<main class="article">
+  <div class="article-head">
+    <p class="kicker">Performance · 8 min read</p>
+    <h1>How we made board snapshots 31x faster</h1>
+    <p class="dek"><code>/api/board</code> was rescanning the entire board once per brief. The fix was not a clever cache; it was passing work that had already been done. Here is the exact diff, the 5.8s to 188ms result, and what still costs CPU.</p>
+    <p class="meta">By <a href="https://github.com/eamonpluto">eamonpluto</a> · December 2, 2026</p>
+  </div>
+
+  <div class="tldr">
+    <p><strong>The short version:</strong> the dashboard's <code>/api/board</code> response includes one row per brief. The old implementation read every DM, broadcast, and channel log once to discover the brief keys, then called <code>collectBatch()</code> for each key - and <code>collectBatch()</code> read all of them again. On an active board that was 5.8 seconds of repeated synchronous filesystem work. Passing the already-loaded message array into <code>collectBatch()</code> cut it to 188ms, about 31x.</p>
+  </div>
+
+  <p>The bug report was not "the server is slow." It was "the mobile app times out." That is a useful reminder: by the time a performance problem reaches a user, it usually looks like a network problem.</p>
+
+  <p>The endpoint was <code>GET /api/board</code>. The server was local. The board was a directory of JSON files. The network was not the issue.</p>
+
+  <h2>What the board snapshot does</h2>
+
+  <p><code>boardSnapshot()</code> assembles the dashboard payload: agents, workers, broadcasts, recent mail, groups, peers, and <code>briefs</code>. The briefs list is the expensive part. It is built by <code>listBatches()</code> in <code>bin/lib/groups.js</code>, which returns one row per fan-out or thread on the board.</p>
+
+  <p>To build those rows, <code>listBatches()</code> needs to know every message on the board. DMs live under <code>dm/&lt;recipient&gt;/&lt;id&gt;.json</code>. Large fan-outs live under <code>broadcast/&lt;batch&gt;.json</code>. Channel posts live in <code>channels/&lt;name&gt;.log.jsonl</code>. The function reads all three, builds a child-count map, and derives the set of batch keys.</p>
+
+  <p>Then it needs the full transcript for each key. That is what <code>collectBatch()</code> does: find the briefs for a batch, walk the reply graph, and return the messages in timestamp order.</p>
+
+  <p>Here is the shape of the old code, simplified:</p>
+
+<pre><code>export function listBatches(d) {
+  const all = [];
+  // scan dm/, broadcast/, and channels/ once to build keys
+  // ...
+
+  const rows = [];
+  for (const key of keys) {
+    const res = collectBatch(d, key); // scans dm/, broadcast/, channels/ again
+    if (!res) continue;
+    rows.push(makeRow(res));
+  }
+  return rows;
+}
+</code></pre>
+
+  <p>The comment on the last line is the whole bug. <code>listBatches()</code> had already loaded the data it needed. <code>collectBatch()</code> threw it away and read the board from disk again, once per batch key.</p>
+
+  <h2>Why that was so expensive</h2>
+
+  <p>This is a filesystem problem, not a CPU problem. Each <code>collectBatch()</code> call did roughly the same work as the initial scan:</p>
+
+  <ul>
+    <li><code>readdirSync</code> over the DM recipient directories.</li>
+    <li><code>statSync</code> on each entry to skip non-directories.</li>
+    <li><code>readDMs()</code> over every recipient's message files, parsing each JSON document.</li>
+    <li><code>listJson()</code> over the broadcast directory, parsing each broadcast file.</li>
+    <li><code>readdirSync</code> over the channels directory and <code>readChannelPosts()</code> over every channel log, parsing each JSON line.</li>
+  </ul>
+
+  <p>Do that once and it is fine. Do it once per batch on an active board and the endpoint becomes a disk benchmark. With <code>B</code> batch keys and <code>N</code> messages, the old path was effectively <code>(B + 1)</code> full scans: one to discover the keys, then one per key to collect the transcript.</p>
+
+  <p>Because the reads are synchronous, they block the Node.js event loop. The server is not serving other requests while it walks the same directories. The mobile client sees a request that is close to its timeout, then a request that is over it. More agents, more briefs, more messages - the problem compounds.</p>
+
+  <h2>The fix: pass the work you already did</h2>
+
+  <p>The patch was small. <code>collectBatch()</code> gained an optional third argument: an already-loaded message array. When it is present, the function skips the filesystem entirely and filters the array in memory.</p>
+
+<pre><code>export function collectBatch(d, batch, preloadedAll = null) {
+  let all;
+  if (Array.isArray(preloadedAll)) {
+    all = preloadedAll;
+  } else {
+    all = [];
+    // legacy path: scan dm/, broadcast/, and channels/
+    // ...
+  }
+
+  const briefs = all.filter((m) =&gt; m.batch === batch || m.id === batch);
+  if (briefs.length === 0) return null;
+
+  // build the reply index once for this batch
+  // ...
+
+  return { briefs: briefs.length, replies: out.length - briefs.length, items: out };
+}
+</code></pre>
+
+  <p>Then <code>listBatches()</code> passes the array it already built:</p>
+
+<pre><code>const res = collectBatch(d, key, all);
+</code></pre>
+
+  <p>That is the entire optimization. No cache invalidation, no background index, no new dependency. The data was already in memory; the code just was not using it.</p>
+
+  <p>The optional argument also keeps the change backward-compatible. Other callers - <code>batchReplyIds()</code>, the CLI gather path, and anything that only has a batch key - still get the original behavior. <code>listBatches()</code> is the hot path that can supply the preload.</p>
+
+  <h2>The result</h2>
+
+  <table>
+    <tr><th>Path</th><th>Before</th><th>After</th></tr>
+    <tr><td><code>GET /api/board</code> on an active board</td><td>~5.8s</td><td>~188ms</td></tr>
+    <tr><td>Filesystem scans</td><td>One per batch key, plus the initial scan</td><td>One total</td></tr>
+    <tr><td>JSON parsing</td><td>Repeated for every batch key</td><td>Once</td></tr>
+    <tr><td>Speedup</td><td>-</td><td>About 31x</td></tr>
+  </table>
+
+  <p>Those numbers are from the v11.5.1 changelog, measured on an active board. They are not a universal constant. If your board has one brief, the old code did two scans instead of one and the difference is small. If your board has dozens of briefs and hundreds of messages, the repeated scans dominate and the win is large.</p>
+
+  <p>That is also why the mobile timeout fix landed in the same release. The default request timeout went from 8s to 15s. That is resilience for variable Wi-Fi and mobile networks, not a substitute for fixing the server. A timeout bump hides a slow endpoint; it does not make it fast.</p>
+
+  <h2>What still costs CPU</h2>
+
+  <p>The fix removes duplicate disk I/O. It does not make <code>collectBatch()</code> free. For each batch key, the function still filters the entire message array and rebuilds a <code>replyTo</code> index:</p>
+
+<pre><code>const briefs = all.filter((m) =&gt; m.batch === batch || m.id === batch);
+
+const byReplyTo = new Map();
+for (const m of all) {
+  if (!m.replyTo) continue;
+  if (!byReplyTo.has(m.replyTo)) byReplyTo.set(m.replyTo, []);
+  byReplyTo.get(m.replyTo).push(m);
+}
+</code></pre>
+
+  <p>Both loops are <code>O(N)</code> per batch, so the remaining CPU is <code>O(B * N)</code>. Disk I/O dropped from <code>O(B * N)</code> to <code>O(N)</code>; the in-memory work did not.</p>
+
+  <p>For the current board sizes, that is fine. If it stops being fine, the next step is obvious: build the reply index once for all messages, and bucket messages by batch once, instead of rebuilding both for every key. That is a larger refactor and a different measurement. The lesson from this patch is to remove the repeated I/O first, because it is usually the dominant cost and the smallest change.</p>
+
+  <h2>How to measure your own board</h2>
+
+  <p>Do not guess from message count. Measure the paths you actually care about.</p>
+
+<pre><code>npm run bench
+npm run bench:load
+crewbus bench-poll --agents 8 --iters 10
+</code></pre>
+
+  <p><code>npm run bench</code> builds a board with hundreds of broadcasts and DMs, then times the hot paths against generous budgets. <code>npm run bench:load</code> runs the synthetic large-fleet load test. <code>crewbus bench-poll</code> measures directory-scan cost directly. If you are investigating a dashboard timeout, time <code>GET /api/board</code> on a board that looks like production, not an empty test fixture.</p>
+
+  <p>The benchmark budgets are deliberately tolerant of a loaded machine. A miss means a real regression, not a noisy laptop. Keep them that way; a benchmark that fails on every background process teaches people to ignore it.</p>
+
+  <h2>Five lessons that generalize</h2>
+
+  <ol>
+    <li><strong>Profile the endpoint, not the symptom.</strong> "Mobile times out" pointed at the network. The server was doing seconds of synchronous disk work.</li>
+    <li><strong>Count repeated scans.</strong> If a request walks the same directory once per row, the row count is your complexity multiplier.</li>
+    <li><strong>Reuse work already done.</strong> The best optimization here was passing an array, not adding a cache. Caches add invalidation; passing data adds a parameter.</li>
+    <li><strong>Keep the fallback.</strong> The optional argument lets other callers keep the old behavior. Not every caller has the preload, and that is fine.</li>
+    <li><strong>Fix the timeout separately.</strong> A client timeout is a resilience setting. It should not be the only thing standing between a user and a slow endpoint.</li>
+  </ol>
+
+  <p>There is a broader point for local-first tools. When your database is a directory, every dashboard request is a filesystem query. That is a feature - you can inspect the board with <code>ls</code>, back it up with <code>cp</code>, and sync it with plain HTTP - but it also means you have to think about I/O the way a database engine does. The good news is that the fixes are often visible in the code: the same directory being walked in a loop.</p>
+
+  <p>The fastest file read is the one you do not repeat <code>B</code> times.</p>
+
+  <div class="cta">
+    <h2>Read the code.</h2>
+    <p>The optimization lives in <code>bin/lib/groups.js</code>. The changelog entry is in <code>CHANGELOG.md</code> under 11.5.1. Both are small enough to read in one sitting.</p>
+    <a class="btn" href="https://github.com/eamonpluto/crewbus/blob/master/bin/lib/groups.js">View groups.js</a>
+  </div>
+
+  <div class="article-foot">
+    <p class="meta">Filed under <a href="./">crewbus blog</a> · Performance</p>
+    <nav class="post-nav" aria-label="More articles">
+      <a href="claude-code-codex-opencode-one-board.html"><span>Previous</span><b>Running Claude Code, Codex, and opencode on one board</b></a>
+      <a class="next" href="shared-board-not-parent-orchestrator.html"><span>Start here</span><b>Why multi-agent coding crews need a shared board, not just a parent orchestrator</b></a>
+    </nav>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <span>crewbus - local-first collaboration layer for AI coding agents</span>
+  <span><a href="../">Home</a> · <a href="../documentation.html">Docs</a> · <a href="https://github.com/eamonpluto/crewbus">GitHub</a> · <a href="feed.xml">RSS</a></span>
+</footer>
+</body>
+</html>

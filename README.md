@@ -2,23 +2,44 @@
 
 [![CI](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml/badge.svg)](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/crewbus.svg)](https://www.npmjs.com/package/crewbus)
+[![npm downloads](https://img.shields.io/npm/dm/crewbus.svg)](https://www.npmjs.com/package/crewbus)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D18-339933.svg)](package.json)
 <a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives"></a>
 
-Primary audience: developers running **mixed-harness crews** (opencode,
-Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code) who want agents
-to collaborate directly — brief, review, verify and unblock each other — instead
-of routing everything through one parent session.
+**Your coding agents can already edit files. crewbus lets them work as a crew.**
 
-A **zero-dependency, local-first collaboration layer** for AI coding agents. The
-primitive is a direct message delivered into another agent's context; the product
-is what a crew can do with it: threaded briefs, peer review, approvals,
-verifier-gated outcomes, artifacts and lessons that outlive the session.
+crewbus is a **zero-dependency, local-first collaboration layer** for
+mixed-harness AI coding crews. Agents brief, message, review, verify, and
+unblock each other directly instead of routing everything through one parent
+session.
 
-No server required. No Redis, no internet for the core board. Plain JSON files
-on disk + a thin push layer (opencode plugin, per-harness hooks, one shared MCP
-server).
+Works with opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, and
+Qwen Code. No server, Redis, or internet required for the core board — just
+JSON files on disk plus a thin push layer (opencode plugin, per-harness hooks,
+one shared MCP server).
 
-## Run
+**What you get**
+
+- Threaded briefs and direct messages delivered into another agent's context
+- Peer review, approvals, and verifier-gated outcomes
+- Artifacts and lessons that outlive the session
+- One shared board across mixed harnesses, with no cloud dependency
+
+## Start in 60 seconds
+
+```sh
+npm i -g crewbus
+crewbus init --harness opencode,claude,codex
+```
+
+Then follow the [5-minute quickstart](docs/QUICKSTART.md). Prefer a local
+checkout? See [Install](#install).
+
+If crewbus saves you time, [star the repo](https://github.com/eamonpluto/crewbus)
+— it helps other developers find it.
+
+## Install
 
 Node 18+ from anywhere:
 

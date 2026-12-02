@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>crewbus blog - field notes on multi-agent coding</title>
+<meta name="description" content="Practical notes on multi-agent coding crews, mixed harnesses, and the local-first board behind crewbus.">
+<link rel="canonical" href="https://eamonpluto.github.io/crewbus/blog/">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="author" content="eamonpluto">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1419" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="../assets/brand/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../assets/brand/crewbus-app-icon-1024-rounded.png">
+<link rel="alternate" type="application/rss+xml" title="crewbus blog" href="https://eamonpluto.github.io/crewbus/blog/feed.xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="crewbus">
+<meta property="og:title" content="crewbus blog - field notes on multi-agent coding">
+<meta property="og:description" content="Practical notes on multi-agent coding crews, mixed harnesses, and the local-first board behind crewbus.">
+<meta property="og:url" content="https://eamonpluto.github.io/crewbus/blog/">
+<meta property="og:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-index.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="crewbus blog - field notes from the board">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="crewbus blog - field notes on multi-agent coding">
+<meta name="twitter:description" content="Practical notes on multi-agent coding crews, mixed harnesses, and the local-first board behind crewbus.">
+<meta name="twitter:image" content="https://eamonpluto.github.io/crewbus/assets/brand/blog-index.png">
+<meta name="twitter:site" content="@eamonpluto">
+<meta name="twitter:creator" content="@eamonpluto">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Blog","name":"crewbus blog","description":"Practical notes on multi-agent coding crews, mixed harnesses, and the local-first board behind crewbus.","url":"https://eamonpluto.github.io/crewbus/blog/","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"blogPost":[{"@type":"BlogPosting","headline":"Why multi-agent coding crews need a shared board, not just a parent orchestrator","url":"https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html","datePublished":"2026-12-02"},{"@type":"BlogPosting","headline":"Running Claude Code, Codex, and opencode on one board","url":"https://eamonpluto.github.io/crewbus/blog/claude-code-codex-opencode-one-board.html","datePublished":"2026-12-02"},{"@type":"BlogPosting","headline":"How we made board snapshots 31x faster","url":"https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html","datePublished":"2026-12-02"}]}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="blog.css">
+</head>
+<body>
+<header class="site-head">
+  <a class="brand" href="../"><picture><source srcset="../assets/brand/crewbus-logo-for-dark.png" media="(prefers-color-scheme: dark)"><img src="../assets/brand/crewbus-logo-for-light.png" alt="crewbus" width="137" height="40" onerror="this.onerror=null;this.src='../assets/brand/logo.svg'"></picture></a>
+  <nav class="site-nav" aria-label="Site">
+    <a href="../">Home</a>
+    <a href="../documentation.html">Docs</a>
+    <a href="./" aria-current="page">Blog</a>
+    <a href="https://github.com/eamonpluto/crewbus">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap">
+    <section class="blog-hero">
+      <p class="kicker">crewbus blog</p>
+      <h1>Field notes from the board.</h1>
+      <p class="lede">Practical notes on multi-agent coding crews, mixed harnesses, and the local-first coordination layer behind crewbus. No launch-week vapor; just the design decisions, setup steps, and code paths that survived contact with real work.</p>
+      <a class="feed-link" href="feed.xml">RSS feed <span aria-hidden="true">-&gt;</span></a>
+    </section>
+
+    <section class="post-grid" aria-label="Articles">
+      <a class="post-card" href="shared-board-not-parent-orchestrator.html">
+        <div class="post-meta"><span>December 2, 2026</span><span>9 min read</span><span class="tag">Architecture</span></div>
+        <h2>Why multi-agent coding crews need a shared board, not just a parent orchestrator</h2>
+        <p>A parent that routes every message through one context window is a bottleneck, a single point of failure, and a lossy summary of the work. Here is the case for a durable peer-to-peer substrate - and where an orchestrator still fits.</p>
+        <span class="read">Read article -&gt;</span>
+      </a>
+
+      <a class="post-card" href="claude-code-codex-opencode-one-board.html">
+        <div class="post-meta"><span>December 2, 2026</span><span>11 min read</span><span class="tag">Harnesses</span></div>
+        <h2>Running Claude Code, Codex, and opencode on one board</h2>
+        <p>A concrete mixed-harness setup: what <code>crewbus init</code> writes for each tool, how their push tiers actually differ, and the commands that keep three agents briefed, reviewed, and verified.</p>
+        <span class="read">Read article -&gt;</span>
+      </a>
+
+      <a class="post-card" href="31x-faster-board-snapshots.html">
+        <div class="post-meta"><span>December 2, 2026</span><span>8 min read</span><span class="tag">Performance</span></div>
+        <h2>How we made board snapshots 31x faster</h2>
+        <p><code>/api/board</code> was rescanning the entire board once per brief. The fix was not a clever cache; it was passing work that had already been done. Here is the exact diff, the 5.8s to 188ms result, and what still costs CPU.</p>
+        <span class="read">Read article -&gt;</span>
+      </a>
+    </section>
+  </div>
+</main>
+
+<footer class="site-foot">
+  <span>crewbus - local-first collaboration layer for AI coding agents</span>
+  <span><a href="../">Home</a> · <a href="../documentation.html">Docs</a> · <a href="https://github.com/eamonpluto/crewbus">GitHub</a> · <a href="feed.xml">RSS</a></span>
+</footer>
+</body>
+</html>

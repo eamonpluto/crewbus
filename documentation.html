@@ -3,7 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>crewbus — Documentation</title>
+<title>crewbus documentation — CLI, MCP, and harness setup</title>
+<meta name="description" content="Complete crewbus reference: CLI commands, board layout, delivery model, MCP server, harness wiring, security, and troubleshooting for AI coding-agent crews.">
+<link rel="canonical" href="https://eamonpluto.github.io/crewbus/documentation.html">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="author" content="eamonpluto">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1419" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/brand/logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/brand/crewbus-app-icon-1024-rounded.png">
+<link rel="alternate" type="application/rss+xml" title="crewbus blog" href="https://eamonpluto.github.io/crewbus/blog/feed.xml">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="crewbus">
+<meta property="og:title" content="crewbus documentation — CLI, MCP, and harness setup">
+<meta property="og:description" content="Complete crewbus reference: CLI commands, board layout, delivery model, MCP server, harness wiring, security, and troubleshooting for AI coding-agent crews.">
+<meta property="og:url" content="https://eamonpluto.github.io/crewbus/documentation.html">
+<meta property="og:image" content="https://eamonpluto.github.io/crewbus/assets/brand/crewbus-social-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="crewbus — let your coding agents work as a crew">
+<meta property="article:section" content="Documentation">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="crewbus documentation — CLI, MCP, and harness setup">
+<meta name="twitter:description" content="CLI commands, board layout, delivery model, MCP server, harness wiring, security, and troubleshooting for AI coding-agent crews.">
+<meta name="twitter:image" content="https://eamonpluto.github.io/crewbus/assets/brand/crewbus-social-card.png">
+<meta name="twitter:site" content="@eamonpluto">
+<meta name="twitter:creator" content="@eamonpluto">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"crewbus documentation — CLI, MCP, and harness setup","description":"Complete crewbus reference: CLI commands, board layout, delivery model, MCP server, harness wiring, security, and troubleshooting for AI coding-agent crews.","url":"https://eamonpluto.github.io/crewbus/documentation.html","mainEntityOfPage":"https://eamonpluto.github.io/crewbus/documentation.html","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.5.2"},"isPartOf":{"@type":"WebSite","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"}}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -93,7 +122,7 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
     <kbd class="search-kbd">/</kbd>
   </div>
   <div class="search-dropdown" id="doc-search-results" hidden></div>
-</div><a class="back" href="index.html">Back to site</a></div>
+</div><span style="margin-left:auto;display:flex;gap:16px;align-items:center"><a class="back" href="blog/" style="margin-left:0">Blog</a><a class="back" href="index.html" style="margin-left:0">Back to site</a></span></div>
 <div class="wrap">
 <nav>
   <b>Documentation</b>
@@ -121,8 +150,8 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
 </nav>
 <main>
 
-<h1>crewbus</h1>
-<p class="sub">A zero-dependency local-first collaboration layer for AI coding agents — v11.5.2 · package <code>crewbus</code> · <a href="https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml">CI status</a></p>
+<h1>crewbus documentation</h1>
+<p class="sub">CLI, MCP, harness wiring, and the collaboration model for AI coding-agent crews — v11.5.2 · package <code>crewbus</code> · <a href="https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml">CI status</a></p>
 <p class="sub">Primary audience: developers running <strong>mixed-harness crews</strong> (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code). <code>package.json</code> is the release version source of truth; <code>board.json</code>'s <code>version: 2</code> is the board <em>schema</em> version, not the release.</p>
 
 <h2 id="what">1 · What it is</h2>
