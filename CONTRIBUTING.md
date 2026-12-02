@@ -24,9 +24,9 @@ with `node sync-embeds.mjs --check`.
 - Tag releases `v<semver>` (e.g. `v11.5.2`) at the release commit.
 - Publish: run `npm run pack:check`, then the "Publish" workflow (or
   `npm run publish:npm` / `npm run publish:github` locally). npm publishes
-  unscoped `crewbus`; GitHub Packages carries the scoped
-  `@eamonpluto/crewbus` mirror. CI needs the `NPM_TOKEN` repo secret; GitHub
-  Packages uses the workflow `GITHUB_TOKEN`.
+  unscoped `crewbus` via OIDC Trusted Publishing (configured on npmjs.com for
+  `publish.yml`); GitHub Packages carries the scoped `@eamonpluto/crewbus`
+  mirror using the workflow `GITHUB_TOKEN`.
 
 ## Docs
 
