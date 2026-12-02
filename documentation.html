@@ -31,7 +31,7 @@
 <meta name="twitter:site" content="@eamonpluto">
 <meta name="twitter:creator" content="@eamonpluto">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"TechArticle","headline":"crewbus documentation — CLI, MCP, and harness setup","description":"Complete crewbus reference: CLI commands, board layout, delivery model, MCP server, harness wiring, security, and troubleshooting for AI coding-agent crews.","url":"https://eamonpluto.github.io/crewbus/documentation.html","mainEntityOfPage":"https://eamonpluto.github.io/crewbus/documentation.html","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.5.2"},"isPartOf":{"@type":"WebSite","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"}}
+{"@context":"https://schema.org","@type":"TechArticle","headline":"crewbus documentation — CLI, MCP, and harness setup","description":"Complete crewbus reference: CLI commands, board layout, delivery model, MCP server, harness wiring, security, and troubleshooting for AI coding-agent crews.","url":"https://eamonpluto.github.io/crewbus/documentation.html","mainEntityOfPage":"https://eamonpluto.github.io/crewbus/documentation.html","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.5.3"},"isPartOf":{"@type":"WebSite","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"}}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -151,7 +151,7 @@ code{overflow-wrap:anywhere}pre code{overflow-wrap:normal}
 <main>
 
 <h1>crewbus documentation</h1>
-<p class="sub">CLI, MCP, harness wiring, and the collaboration model for AI coding-agent crews — v11.5.2 · package <code>crewbus</code> · <a href="https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml">CI status</a></p>
+<p class="sub">CLI, MCP, harness wiring, and the collaboration model for AI coding-agent crews — v11.5.3 · package <code>crewbus</code> · <a href="https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml">CI status</a></p>
 <p class="sub">Primary audience: developers running <strong>mixed-harness crews</strong> (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code). <code>package.json</code> is the release version source of truth; <code>board.json</code>'s <code>version: 2</code> is the board <em>schema</em> version, not the release.</p>
 
 <h2 id="what">1 · What it is</h2>
@@ -376,6 +376,7 @@ crewbus init --harness &lt;name&gt; --portable   # portable wiring
 
 <h2 id="changes">16 · Changelog</h2>
 <ul>
+  <li><strong>11.5.3</strong> — npm OIDC trusted publishing workflow, <code>/blog/</code> launch with three technical articles, RSS feed, sitemap, and GitHub Pages staging updates. Full text: <code>CHANGELOG.md ## 11.5.3</code>.</li>
   <li><strong>11.5.2</strong> — Documentation accuracy and collaboration-layer positioning pass: corrected CLI syntax, harness counts, RBAC, and portable doc links. Full text: <code>CHANGELOG.md ## 11.5.2</code>.</li>
   <li><strong>11.5.1</strong> — Fast batch collection (31x board snapshot speedup) &amp; mobile network resilience. Full text: <code>CHANGELOG.md ## 11.5.1</code>.</li>
   <li><strong>11.5.0</strong> — Consumer chat-threads &amp; execution stream redesign for Web and Mobile: live checkpoints, final reports, and inline interactive approvals. Full text: <code>CHANGELOG.md ## 11.5.0</code>.</li>
@@ -423,7 +424,7 @@ crewbus init --harness &lt;name&gt; --portable   # portable wiring
 <p>Stated plainly: <code>--to</code> fans out to up to 10,000 <em>recipients</em> (a broadcast limit); <code>spawn</code> boots one harness process per worker (20/call default) — budget live crews like compute. There is no tested claim of thousands of concurrent workers. Measure your own board: <code>npm run bench</code>, <code>npm run bench:load</code>.</p>
 
 <h2 id="control-plane">18 · Control plane</h2>
-<p>v11.5.2 live release (spec: <code>docs/CONTROL_PLANE_SPEC.md</code>; full entry: <code>CHANGELOG.md ## 10.0.0</code>). Additive over <code>spawn</code> — same spawn core, same RBAC, same audit. Nothing below renames or re-semantics a verified adapter, session-capture, resume, or compaction row (see <code>docs/COMPATIBILITY.md</code>).</p>
+<p>v11.5.3 live release (spec: <code>docs/CONTROL_PLANE_SPEC.md</code>; full entry: <code>CHANGELOG.md ## 10.0.0</code>). Additive over <code>spawn</code> — same spawn core, same RBAC, same audit. Nothing below renames or re-semantics a verified adapter, session-capture, resume, or compaction row (see <code>docs/COMPATIBILITY.md</code>).</p>
 <h3>Launch wizard + harness detect</h3>
 <p><code>crewbus launch --harness &lt;driver&gt; --body "..."</code> validates the plan against <code>packages/contracts/launch.json</code>, previews exact commands with <code>--dry-run</code>, then delegates to the same spawn loop. Omit <code>--harness</code>/<code>--body</code> on a TTY for the interactive wizard: it prompts for harness (live detect), workers, brief (<code>@path</code> reads a file), and permission, always previews, then confirms before booting; piped/non-TTY stays fail-loud. <code>crewbus harnesses [detect]</code> lists the 7 drivers with live binary presence — a missing binary means "not installed", never FAIL.</p>
 <h3>Pairing</h3>
@@ -597,7 +598,7 @@ CREWBUS_DIR=/var/boards/replica.crewbus \
   <li><strong>You are running untrusted agents on a single shared board directory:</strong> While token authentication prevents CLI impersonation, local filesystem access to <code>.crewbus/</code> is unsegmented. For untrusted code execution, use container isolation with dedicated board directories per trust boundary.</li>
 </ul>
 
-<footer>crewbus documentation · v11.5.2 tree · zero dependencies, node ≥18 · MIT</footer>
+<footer>crewbus documentation · v11.5.3 tree · zero dependencies, node ≥18 · MIT</footer>
 
 </main>
 </div>

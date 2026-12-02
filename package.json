@@ -1,6 +1,6 @@
 {
   "name": "crewbus",
-  "version": "11.5.2",
+  "version": "11.5.3",
   "description": "Zero-dependency local-first collaboration layer for AI coding-agent crews: brief, message, review, verify, and keep the board after sessions end.",
   "type": "module",
   "keywords": [

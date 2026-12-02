@@ -1,5 +1,12 @@
 # Changelog
 
+## 11.5.3
+
+CI trusted publishing, blog launch, and SEO/Pages deployment updates. No runtime CLI behavior changes.
+
+- **npm OIDC Trusted Publishing**: Switched `.github/workflows/publish.yml` to Node 24 + GitHub Actions OIDC (`id-token: write`) without `NPM_TOKEN`, and updated `CONTRIBUTING.md`.
+- **Static Blog & Pages Deploy**: Added `/blog/` with three technical articles, RSS feed (`blog/feed.xml`), social cards, `sitemap.xml`, `robots.txt`, and updated `.github/workflows/pages.yml` to deploy them.
+
 ## 11.5.2
 
 Documentation accuracy and collaboration-layer positioning pass. No runtime behavior changes.
