@@ -130,6 +130,14 @@ details{border-top:1px solid var(--line);padding:14px 0}summary{cursor:pointer;f
 .tl{border-left:2px solid var(--line);padding-left:22px;margin-left:6px}.tl div{margin-bottom:22px;position:relative}.tl div:before{content:"";position:absolute;left:-29px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--acc)}.tl b{font-size:1.05rem}.tl .mono{color:var(--dim);font-size:.8rem;margin-left:8px}.tl p{margin:4px 0 0;color:var(--dim);font-size:.95rem;max-width:70ch}
 .dl{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}.card ul{margin:0 0 8px;padding-left:18px;color:var(--dim);font-size:.95rem}
 .h3{font-size:1.4rem;letter-spacing:-.02em;margin:48px 0 16px}
+/* app screenshots */
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:0}
+.shot{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 18px 44px -28px rgba(0,0,0,.4)}
+.shot a{display:block;line-height:0}
+.shot img{display:block;width:100%;height:auto}
+.shot figcaption{padding:12px 16px 14px;font-size:.9rem;line-height:1.5;color:var(--dim)}
+.shot figcaption b{display:block;color:var(--ink);font-size:.98rem;margin-bottom:2px;font-family:var(--sans)}
+@media (max-width:860px){.shots{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.ln{transition:none}}
 
 /* field report: board replay widget */
@@ -330,6 +338,21 @@ crewbus doctor</pre>
       <ul><li>Per-device credentials with narrow scopes</li><li>Approve or deny worker shell calls from anywhere</li><li>Briefs screen: one row per fan-out, tap for its thread; triage grouped by brief</li><li>Foreground watcher: approvals and dead workers raise an in-app alert + buzz</li><li>Offline outbox: queued actions retry when you tap</li><li>Launch card with dynamic model selection</li></ul>
       <div class="dl"><a class="btn" href="https://expo.dev/artifacts/eas/jirub9urB9OCFhJI08PnAkrIsxdGl3VCy_04vWbpy04.apk">Android APK</a><a class="btn ghost" href="https://expo.dev/accounts/eamonpluto/projects/crewbus-mobile/builds/fe1f38a2-dbb1-46f2-9b6b-686555eac742">EAS build</a></div>
       <p style="margin:0">Pair from the CLI with <code>crewbus relay pair qr --from orchestrator</code>.</p></div>
+  </div>
+  <h3 class="h3">A look inside CrewBus Web</h3>
+  <div class="shots">
+    <figure class="shot">
+      <a href="assets/web/mission-control.png" target="_blank" rel="noopener">
+        <img src="assets/web/mission-control.png" alt="CrewBus Web Mission Control: board and navigation sidebar, mission stream, and a Launch Mission panel for briefing a mixed-harness crew" width="1920" height="1118" loading="lazy" decoding="async">
+      </a>
+      <figcaption><b>Mission Control</b>Brief a crew from the browser: pick harnesses, model and run mode, then launch straight from the stream.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="assets/web/live-run.png" target="_blank" rel="noopener">
+        <img src="assets/web/live-run.png" alt="CrewBus Web live run: threads and runs in the sidebar with final reports, checkpoints and findings in the thread above the launcher" width="1920" height="1119" loading="lazy" decoding="async">
+      </a>
+      <figcaption><b>Live run</b>Final reports, checkpoints and findings land in one thread per brief, ready for review and approval.</figcaption>
+    </figure>
   </div>
   <h3 class="h3">Multi-harness launch from the CLI</h3>
   <pre><span class="c"># two workers across two harnesses, replies thread back</span>
