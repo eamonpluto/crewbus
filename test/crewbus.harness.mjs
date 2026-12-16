@@ -27,7 +27,7 @@ if (process.platform === "win32") {
 }
 process.env.PATH = `${shimDir}${path.delimiter}${process.env.PATH || ""}`;
 process.env.OPENCODE_EXE = "";
-import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, resolveOpencodeExe, parseModelList, modelForIndex, modelListErrors } from "../bin/lib/spawn.js";
+import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors } from "../bin/lib/spawn.js";
 import { mergeAgentDoc } from "../bin/lib/identity.js";
 import { boardSnapshot } from "../bin/lib/web.js";
 import { ensureBoard } from "../bin/lib/store.js";
@@ -325,7 +325,7 @@ for (const [style, want] of [
 }
 run(["cli", "send", "--from", "alice", "--to", "bob", "--body", "pre-invocation mail"], henv);
 const pre = JSON.parse(run(["hook", "poll", "--from", "bob", "--style", "antigravity-pre"], henv));
-check("hook: antigravity-pre injectSteps", Array.isArray(pre.injectSteps) && pre.injectSteps[0].ephemeralMessage.includes("pre-invocation mail"));
+check("hook: antigravity-pre injectSteps systemMessage", Array.isArray(pre.injectSteps) && pre.injectSteps[0].systemMessage.systemMessage.includes("pre-invocation mail") && pre.injectSteps[0].ephemeralMessage === undefined);
 check("hook: poll silent when no mail", run(["hook", "poll", "--from", "bob", "--style", "grok"], henv).trim() === "");
 check("hook: poll heartbeats presence", Date.parse(JSON.parse(fs.readFileSync(path.join(hookBoard, "agents", "bob.json"), "utf8")).lastSeen) > Date.now() - 60000);
 // hook surfaces subject threading lines
@@ -453,6 +453,9 @@ const tG = buildSpawnTarget({ harness: "grok", cwd: "/tmp", name: "w", promptPat
 check("capture: grok --output-format json", tG.args.includes("--output-format") && tG.args[tG.args.indexOf("--output-format") + 1] === "json");
 const tX = buildSpawnTarget({ harness: "codex", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
 check("capture: codex exec --json", tX.args.includes("--json"));
+check("spawn: codex -c TOML values keep quotes", tX.args.some((a) => /^mcp_servers\.crewbus\.args=\["[^"]+"\]$/.test(a)) && tX.args.includes('approval_policy="never"'));
+const rx = resolveHarnessExe("codex");
+check("spawn: codex direct exe when resolvable", rx ? (tX.shell === false && tX.exe === rx) : (tX.shell === true && tX.exe === "codex"));
 check("capture: codex thread.started", extractHarnessSessionId("codex", JSON.stringify({ type: "thread.started", thread_id: "thread-abc" })) === "thread-abc");
 check("capture: claude session_id", extractHarnessSessionId("claude", JSON.stringify({ type: "result", session_id: "abc-123" })) === "abc-123");
 check("capture: opencode step_start", extractHarnessSessionId("opencode", "junk line\n" + JSON.stringify({ type: "step_start", sessionID: "ses_abc" })) === "ses_abc");
@@ -638,7 +641,7 @@ const claudeWaiter = (claudeHooks.hooks.PostToolUse || []).flatMap((g) => g.hook
 check("init: claude PostToolUse asyncRewake waiter", !!claudeWaiter && claudeWaiter.asyncRewake === true && claudeWaiter.timeout === 150);
 check("init: claude SessionStart waiter", (claudeHooks.hooks.SessionStart || []).flatMap((g) => g.hooks || []).some((h) => String(h.command || "").includes(" wait ")));
 const agHooks = JSON.parse(fs.readFileSync(path.join(full.p, ".agents", "hooks.json"), "utf8"));
-check("init: antigravity keyed block", !!agHooks["crewbus-dm"].Stop && !!agHooks["crewbus-dm"].PreInvocation);
+check("init: antigravity keyed flat Stop+PreInvocation", Array.isArray(agHooks["crewbus-dm"].Stop) && agHooks["crewbus-dm"].Stop.some((h) => h && h.type === "command" && String(h.command || "").includes("crewbus-hook") && !h.hooks) && Array.isArray(agHooks["crewbus-dm"].PreInvocation) && agHooks["crewbus-dm"].PreInvocation.some((h) => h && h.type === "command" && String(h.command || "").includes("crewbus-hook")));
 const grokHooks = JSON.parse(fs.readFileSync(path.join(full.p, ".grok", "hooks", "crewbus.json"), "utf8"));
 check("init: grok SessionStart+Stop+PostToolUse", !!grokHooks.hooks.SessionStart && !!grokHooks.hooks.Stop && !!grokHooks.hooks.PostToolUse);
 check("init: grok inbox skill", fs.existsSync(path.join(full.p, ".grok", "skills", "crewbus-inbox", "SKILL.md")));

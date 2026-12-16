@@ -1487,7 +1487,8 @@ function installGrokSkill(cwd, hookAbs, boardExtra, force) {
   return true;
 }
 
-// Merge Antigravity style {name: {Event: [...]}} under our own key. Returns changed?
+// Merge Antigravity style {name: {Event: [...]}} under our own key. Stop and
+// PreInvocation take flat handler arrays (no Claude-style matcher groups). Returns changed?
 function mergeAntigravityHooks(file, hookAbs, boardExtra) {
   const obj = readJsonFile(file, {});
   if (typeof obj !== "object" || obj === null || Array.isArray(obj)) {
@@ -1496,7 +1497,7 @@ function mergeAntigravityHooks(file, hookAbs, boardExtra) {
   const stop = hookCommand(hookAbs, "poll --style antigravity-stop", boardExtra);
   const pre = hookCommand(hookAbs, "poll --style antigravity-pre --idle-after 30", boardExtra);
   const want = {
-    Stop: [{ hooks: [{ type: "command", command: stop, timeout: 30 }] }],
+    Stop: [{ type: "command", command: stop, timeout: 30 }],
     PreInvocation: [{ type: "command", command: pre, timeout: 30 }],
   };
   if (JSON.stringify(obj["crewbus-dm"]) !== JSON.stringify(want)) {
@@ -4948,7 +4949,10 @@ function cmdDoctor(args) {
       }
       case "antigravity": {
         const obj = readJsonFile(path.join(cwd, ".agents", "hooks.json"), null);
-        if (obj && obj["crewbus-dm"] && obj["crewbus-dm"].Stop) ok("antigravity hooks .agents/hooks.json");
+        const agBlock = obj && obj["crewbus-dm"];
+        const agFlat = !!(agBlock && Array.isArray(agBlock.Stop) && agBlock.Stop.some((h) => h && String(h.command || "").includes("crewbus-hook")) &&
+          Array.isArray(agBlock.PreInvocation) && agBlock.PreInvocation.some((h) => h && String(h.command || "").includes("crewbus-hook")));
+        if (agFlat) ok("antigravity hooks .agents/hooks.json");
         else no("antigravity hooks .agents/hooks.json", "run: crewbus init --harness antigravity");
         if (hasMcpServer(path.join(cwd, ".agents", "mcp_config.json"))) ok("antigravity MCP .agents/mcp_config.json");
         else no("antigravity MCP .agents/mcp_config.json", "run: crewbus init --harness antigravity");

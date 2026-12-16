@@ -1,5 +1,6 @@
 {
   "name": "crewbus",
+  "description": "Self-hosted marketplace for the crewbus Claude Code plugin.",
   "owner": {
     "name": "eamonpluto"
   },

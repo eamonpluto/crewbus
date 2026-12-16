@@ -7,7 +7,7 @@
  *   {"decision":"block","reason":"<DMs>"}   (Claude / Codex / grok, verified)
  * Antigravity instead uses:
  *   Stop:          {"decision":"continue","reason":"<DMs>"}
- *   PreInvocation: {"injectSteps":[{"ephemeralMessage":"<DMs"}]}
+ *   PreInvocation: {"injectSteps":[{"systemMessage":{"systemMessage":"<DMs>"}}]}
  *
  * Cursor-advanced, self-limiting: the cursor moves past delivered mail, so a
  * continuation re-fire finds nothing new and exits 0 (allow). No mail ever
@@ -442,7 +442,7 @@ async function cmdPoll(args) {
   if (style === "antigravity-stop") {
     console.log(JSON.stringify({ decision: "continue", reason: text }));
   } else if (style === "antigravity-pre") {
-    console.log(JSON.stringify({ injectSteps: [{ ephemeralMessage: text }] }));
+    console.log(JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] }));
   } else {
     // claude / codex / grok / qwen Stop: block envelope keeps the turn going
     // with the DMs as the continuation prompt.

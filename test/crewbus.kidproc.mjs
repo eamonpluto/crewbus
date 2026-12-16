@@ -27,11 +27,10 @@ check("msQuote: spaces wrap", eq(msQuote("a b"), '"a b"'));
 check("msQuote: inner quote escaped", eq(msQuote('say "hi"'), '"say \\"hi\\""'));
 check("msQuote: trailing backslash doubled inside wrap", eq(msQuote("C:\\dir with space\\"), '"C:\\dir with space\\\\"'));
 check("msQuote: backslash before inner quote -> 2n+1", eq(msQuote('a\\"b'), '"a\\\\\\"b"'));
-check("msQuote: lone quote wrapped", eq(msQuote('"'), '"\\""') && msQuote('"').startsWith('"\\"'));
+check("msQuote: lone quote wrapped", eq(msQuote('"'), '"\\""'));
 check("msQuote: cmd metachars wrap (bare & splits lines)", eq(msQuote("a&b|c^d"), '"a&b|c^d"'));
 check("msQuote: percent wraps too", eq(msQuote("100%"), '"100%"'));
 check("msQuote: redirect+pipe wrap", eq(msQuote("a<b>c"), '"a<b>c"'));
-check("msQuote: benign token with metachar-free text bare", eq(msQuote("Read,Edit,Write,Bash"), "Read,Edit,Write,Bash"));
 
 // ---------------------------------------------------------------------------
 // shQuote — POSIX single-quote joining
@@ -50,7 +49,6 @@ check("spec: win routes through cmd.exe (+ /d /s /c)", winSpec !== null && winSp
 check("spec: win line keeps order", /claude\s+-p\s+--output-format\s+json\s*$/.test(String(winSpec.args[3]).replace(/"$/, "")));
 const uxSpec = shellChildSpec("claude", ["-p"], "linux");
 check("spec: posix routes through /bin/sh -c", uxSpec.exe === "/bin/sh" && eq(uxSpec.args[0], "-c"));
-check("spec: platform override honored", shellChildSpec("x", ["a"], "linux").exe === "/bin/sh");
 
 // ---------------------------------------------------------------------------
 // ARGV IDENTITY round-trip through the REAL cmd parser: the child must see

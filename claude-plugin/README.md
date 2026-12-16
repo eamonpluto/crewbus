@@ -26,6 +26,12 @@ lists `./claude-plugin`):
 /plugin install crewbus
 ```
 
+On Claude Code 2.1.275+ this can be done in one step:
+
+```
+/plugin install crewbus --marketplace eamonpluto/crewbus
+```
+
 Or the project-local alternative with zero marketplace setup:
 
 ```sh

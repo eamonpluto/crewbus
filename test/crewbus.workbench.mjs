@@ -85,9 +85,8 @@ check("workbenchMetrics: empty transcript scores zero", workbenchMetrics([], loo
 
 // ------------------------------------------------------- artifacts end-to-end
 const pubOut = run(["artifact", "publish", "--from", "worker-a", "--path", "notes/art-1.js", "--summary", "differential harness"], e1);
-check("artifact publish echoes an art- id", /published artifact art-\d{6}-\d{6}-[0-9a-f]{8}/.test(pubOut));
 const artId = (pubOut.match(/art-\d{6}-\d{6}-[0-9a-f]{8}/) || [""])[0];
-check("artifact publish id parses", artId.length > 0);
+check("artifact publish echoes an art- id", artId.length > 0);
 run(["artifact", "publish", "--from", "worker-a", "--path", "notes/art-2.js", "--deps", artId], e1);
 const depFail = run(["artifact", "publish", "--from", "worker-a", "--path", "notes/art-3.js", "--deps", "art-999999-999999-deadbeef"], e1, undefined, true);
 check("artifact publish with unknown dep refuses", depFail.includes("not found on this board"));

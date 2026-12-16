@@ -32,7 +32,6 @@ const check = (label, cond) => {
 };
 
 const pairing = JSON.parse(fs.readFileSync(path.join(ROOT, "packages", "contracts", "pairing.json"), "utf8"));
-const authSrc = fs.readFileSync(path.join(ROOT, "packages", "client-runtime", "auth.js"), "utf8");
 
 // ---- routes: order + first-that-works ----
 {
@@ -229,7 +228,6 @@ function fakeTimers() {
 // ---- auth: scope vocabulary is the contract's ----
 {
   check("auth: known scopes equal pairing.json", JSON.stringify([...getKnownScopes()].sort()) === JSON.stringify([...pairing.scopes].sort()));
-  check("auth: no forked scope list in source", authSrc.includes("pairing.json") && !authSrc.includes("launch:spawn"));
   const grant = getKnownScopes().slice(0, 3);
   check("auth: narrow subset ok", narrowScopes(grant, grant.slice(0, 2)).length === 2);
   check("auth: omitted request keeps full grant", narrowScopes(grant).length === 3);

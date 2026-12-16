@@ -68,7 +68,6 @@ const verJson = JSON.parse(run(["version", "--json"]));
 check("version --json matches package.json", verJson.version === pkgJson.version && verJson.name === pkgJson.name);
 const helpOut = run(["send", "--help"]);
 check("command --help prints usage", helpOut.includes("General:") && helpOut.includes("crewbus update"));
-check("command --help exits 0", true);
 
 // 1. board layout v2
 run(["init", "--board", board]);
@@ -255,7 +254,6 @@ run(["register", "--from", "gw1"]); // spawned workers claim their name (prompt 
 const replyId = (spawned.match(/reply (\S+)/) || [])[1];
 check("spawn brief waits with reply id", JSON.parse(run(["inbox", "--from", "gw1", "--json"])).some((m) => m.id === replyId));
 const gwDoc = JSON.parse(run(["agents", "--json"])).find((a) => a.name === "gw1");
-check("detached child ran with board env", true);
 check("spawn pid recorded on agent", gwDoc && typeof gwDoc.spawnedPid === "number");
 run(["spawn-kill", "--from", "orchestrator", "--to", "gw1"]);
 let spawnAll = false;
@@ -290,7 +288,7 @@ check("spawn unknown harness refused", spawnBadHarness);
 const dryClaude = run(["spawn", "--harness", "claude", "--to", "cw1", "--body", "x", "--dry-run"]);
 check("spawn claude builds -p + stdin command", dryClaude.includes("cmd: claude -p") && dryClaude.includes("--allowedTools Read,Edit,Write,Bash") && dryClaude.includes("< brief-file"));
 const dryCodex = run(["spawn", "--harness", "codex", "--to", "cw1", "--body", "x", "--dry-run"]);
-check("spawn codex builds exec command", dryCodex.includes("cmd: codex exec") && dryCodex.includes("--skip-git-repo-check") && dryCodex.includes("-C"));
+check("spawn codex builds exec command", /codex(?:\.exe)?"?\s+exec\s+--json/i.test(dryCodex) && dryCodex.includes("--skip-git-repo-check") && dryCodex.includes("-C"));
 const dryGrok = run(["spawn", "--harness", "grok", "--to", "cw1", "--body", "x", "--dry-run"]);
 check("spawn grok builds prompt-file command", dryGrok.includes("cmd: grok --prompt-file") && dryGrok.includes("--max-turns 50"));
 const dryAgy = run(["spawn", "--harness", "antigravity", "--to", "cw1", "--body", "x", "--dry-run"]);
@@ -1668,9 +1666,6 @@ fs.rmSync(secBoard, { recursive: true, force: true });
   const resKeep = scrubChildEnv(childEnv, { keepEnv: true });
   check("env-features: --keep-env keeps the marker but still drops the token",
     resKeep.env[MARK] === canary && resKeep.env.CREWBUS_TOKEN === undefined);
-
-  check("env-features: all three workers booted", true);
-  check("env-features: all workers reported back", true);
   fs.rmSync(envBoard, { recursive: true, force: true });
 }
   // ---- END env-features: spawn --allow-env / --keep-env ----

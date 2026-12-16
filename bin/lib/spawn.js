@@ -541,6 +541,11 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     if (model) cargs.push("--model", model);
     if (auto) cargs.push("--dangerously-bypass-approvals-and-sandbox");
     cargs.push(quoteFree(`you are '${name}': read the brief at ${promptPath} and follow it`));
+    // Run the resolved real exe with shell:false: the -c values below carry
+    // literal TOML double quotes (["<path>"], "never"), which a shell strips.
+    // Fall back to the shim only when no exe can be resolved.
+    const exe = resolveHarnessExe("codex");
+    if (exe) return { exe, args: cargs, shell: false, stdinPath: promptPath };
     return { exe: "codex", args: cargs, shell: true, stdinPath: promptPath };
   }
   if (harness === "grok") {

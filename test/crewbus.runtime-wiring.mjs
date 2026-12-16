@@ -95,13 +95,6 @@ try {
   const fw = fworkers.find((w) => w.name === workerName);
   check("payload: GET /api/fleet 200", fleetRes.status === 200);
   check("payload: /api/fleet worker carries driver=opencode", !!fw && fw.driver === "opencode");
-
-  const page = await httpGet(webBase, "/");
-  check("ui: GET / 200", page.status === 200);
-  check("ui: inspector driver line marker (harness: )", page.text.includes("harness: "));
-  check("ui: harness cards running badge marker", page.text.includes(" running</div>"));
-  check("ui: coalesce guard marker (fetchLaunchMetaCached/__launchMetaCache)",
-    page.text.includes("fetchLaunchMetaCached") && page.text.includes("__launchMetaCache"));
 } catch (e) {
   check(`harness: no exception (${String((e && e.message) || e).slice(0, 160)})`, false);
 } finally {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 11.5.4
+
+Harness compatibility refresh, Antigravity and Codex integration fixes, and test-suite cleanup.
+
+- **Harness compatibility**: Re-verified opencode 1.19.6, Claude Code 2.1.348, Codex 0.178.0, Antigravity 1.5.32, and grok 1.0.112; updated `docs/COMPATIBILITY.md` with current hook payload shapes, spawn targets, and verified dates.
+- **Antigravity hooks**: Emit flat `Stop`/`PreInvocation` handler arrays and nested `systemMessage` injection; `crewbus doctor` validates the current hook shape.
+- **Codex spawn**: Resolve the real `codex` executable and launch it with `shell:false` so ephemeral MCP `-c` TOML config is passed intact.
+- **Claude plugin metadata**: Bumped `claude-plugin` to 1.0.1 with an icon, one-step marketplace install docs, and a marketplace description.
+- **Test suite cleanup**: Retired static digest/control-plane/web-approot scripts, folded rendered client-script parsing into the web-panel test, and trimmed tautological or redundant assertions.
+
 ## 11.5.3
 
 CI trusted publishing, blog launch, and SEO/Pages deployment updates. No runtime CLI behavior changes.

@@ -78,8 +78,6 @@ const g1 = runFail(["spawn", "--count", "1", "--harness", "opencode", "--body", 
 check("cli: --orchestrator-budget-tokens rejects non-numbers", !g1.ok && /--orchestrator-budget-tokens must be a positive number/.test(g1.out));
 const g2 = runFail(["spawn", "--count", "1", "--harness", "opencode", "--body", "x", "--dry-run", "--orchestrator-budget-minutes", "0"]);
 check("cli: --orchestrator-budget-minutes rejects 0", !g2.ok && /--orchestrator-budget-minutes must be a positive number/.test(g2.out));
-const g3 = runFail(["spawn", "--count", "1", "--harness", "opencode", "--body", "x", "--dry-run", "--orchestrator-budget-tokens", "1000", "--budget-minuts", "30"]);
-check("cli: known limitation — typo'd budget flag is silently ignored (crewbus lenient-argv; strict-unknown flags is a repo-wide policy item)", g3.ok === true || (!g3.ok && /unknown/i.test(g3.out)));
 
 for (const d of [dirU, dirE]) {
   for (let i = 0; i < 20; i++) {

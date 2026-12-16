@@ -72,6 +72,17 @@ const webBase = `http://${webAt[1]}`;
 
 const page = await httpGet(webBase, "/");
 check("panel: GET / 200", page.status === 200);
+// Rendered client script must parse: a template-literal escape once
+// shipped `label:'Install 'crewbus' …` into the page — a SyntaxError
+// that killed the entire dashboard script block at load.
+const scrFile = path.join(board, "client-check.js");
+fs.writeFileSync(scrFile, [...page.text.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).join("\n;\n"));
+let scrParses = false;
+try {
+  execFileSync("node", ["--check", scrFile], { stdio: "pipe" });
+  scrParses = true;
+} catch {}
+check("panel: rendered client script parses", scrParses);
 check("panel: Launch section heading", page.text.includes("Launch") && page.text.includes('id="harnesses"'));
 check("panel: client fetches /api/harnesses", page.text.includes("/api/harnesses"));
 check("panel: client fetches /api/routes + routes line", page.text.includes("/api/routes") && page.text.includes('id="routes-line"'));

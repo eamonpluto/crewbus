@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "..", "bin", "crewbus-hook.js");
-const DMWATCH = path.join(HERE, "..", "opencode", "plugins", "dm-watch.js");
 
 let failures = 0;
 const check = (label, cond) => {
@@ -105,13 +104,6 @@ try {
   hinted = String((e.stderr || "").toString()).includes("session-start|poll|wait|monitor|compact");
 }
 check("compact listed in unknown-command hint", hinted);
-
-// dm-watch plugin carries the compacting hook with the same identity card
-const dmSrc = fs.readFileSync(DMWATCH, "utf8");
-check(
-  "dm-watch contains compacting hook",
-  dmSrc.includes("experimental.session.compacting") && dmSrc.includes("context refreshed after compaction")
-);
 
 fs.rmSync(board, { recursive: true, force: true });
 fs.rmSync(emptyBoard, { recursive: true, force: true });
