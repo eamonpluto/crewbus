@@ -27,7 +27,7 @@ if (process.platform === "win32") {
 }
 process.env.PATH = `${shimDir}${path.delimiter}${process.env.PATH || ""}`;
 process.env.OPENCODE_EXE = "";
-import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors } from "../bin/lib/spawn.js";
+import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
 import { mergeAgentDoc } from "../bin/lib/identity.js";
 import { boardSnapshot } from "../bin/lib/web.js";
 import { ensureBoard } from "../bin/lib/store.js";
@@ -310,6 +310,9 @@ run(["cli", "send", "--from", "alice", "--to", "bob", "--body", "hook mail one"]
 const started = run(["hook", "session-start", "--from", "bob"], henv);
 check("hook: session-start registers + backlog", started.includes("registered bob") && started.includes("hook mail one"));
 check("hook: first poll silent (cursor drained)", run(["hook", "poll", "--from", "bob", "--style", "grok"], henv).trim() === "");
+run(["cli", "send", "--from", "alice", "--to", "bob", "--body", "deepseek start mail"], henv);
+const dsStart = JSON.parse(run(["hook", "session-start", "--from", "bob", "--style", "deepseek"], henv));
+check("hook: deepseek SessionStart JSON additionalContext", dsStart.hookSpecificOutput && dsStart.hookSpecificOutput.hookEventName === "SessionStart" && dsStart.hookSpecificOutput.additionalContext.includes("deepseek start mail") && dsStart.hookSpecificOutput.additionalContext.includes("registered bob"));
 run(["cli", "send", "--from", "alice", "--to", "bob", "--body", "hook mail two"], henv);
 for (const [style, want] of [
   ["grok", '"decision":"block"'],
@@ -317,6 +320,7 @@ for (const [style, want] of [
   ["codex", '"decision":"block"'],
   ["antigravity-stop", '"decision":"continue"'],
   ["qwen", '"decision":"block"'],
+  ["deepseek", '"decision":"block"'],
 ]) {
   run(["cli", "send", "--from", "alice", "--to", "bob", "--body", `mail for ${style}`], henv);
   const out = run(["hook", "poll", "--from", "bob", "--style", style], henv);
@@ -472,6 +476,26 @@ check("capture: qwen session_id", extractHarnessSessionId("qwen", JSON.stringify
 const tQp = buildSpawnTarget({ harness: "qwen", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", sessionId: PRE_UUID });
 check("capture: qwen --session-id preassign", tQp.args.includes("--session-id") && tQp.args[tQp.args.indexOf("--session-id") + 1] === PRE_UUID);
 
+// deepseek (headless profile, JSON stream, model patched via generated overlay)
+const dsRoot = ensureBoard(fs.mkdtempSync(path.join(os.tmpdir(), "cb-ds-root-"))).root;
+const tDs = buildSpawnTarget({ harness: "deepseek", cwd: dsRoot, root: dsRoot, name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("capture: deepseek headless profile + --json", tDs.args.includes("--profile") && tDs.args[tDs.args.indexOf("--profile") + 1] === "headless" && tDs.args.includes("--json"));
+check("capture: deepseek supervised flags + stdin", tDs.args.includes("--permission-mode") && tDs.args[tDs.args.indexOf("--permission-mode") + 1] === "workspace-write" && tDs.args[tDs.args.indexOf("--approval-policy") + 1] === "ask" && tDs.stdinPath === "/tmp/x.md");
+check("capture: deepseek strips preassign", !buildSpawnTarget({ harness: "deepseek", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", sessionId: PRE_UUID }).args.includes("--session-id"));
+const tDsAuto = buildSpawnTarget({ harness: "deepseek", cwd: "/tmp", root: dsRoot, name: "w", promptPath: "/tmp/x.md", prompt: "p", auto: true });
+check("capture: deepseek auto flags", tDsAuto.args[tDsAuto.args.indexOf("--permission-mode") + 1] === "danger-full-access" && tDsAuto.args[tDsAuto.args.indexOf("--approval-policy") + 1] === "never");
+const dsModelPath = deepSeekModelOverlayPath(dsRoot, "deepseek-v4-pro");
+const tDsModel = buildSpawnTarget({ harness: "deepseek", cwd: dsRoot, root: dsRoot, model: "deepseek-v4-pro", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+const patchIdx = tDsModel.args.indexOf("--patch");
+check("capture: deepseek model overlay arg", dsModelPath && tDsModel.args[patchIdx + 1] === dsModelPath && !tDsModel.args.includes("--model"));
+check("capture: deepseek dry target does not write overlay", !fs.existsSync(dsModelPath));
+const dsOverlayWritten = writeDeepSeekModelOverlay(dsRoot, "deepseek-v4-pro");
+const dsOverlayText = fs.readFileSync(dsOverlayWritten, "utf8");
+check("capture: deepseek model overlay replaces full row", dsOverlayText.includes("id: agent-default-model") && dsOverlayText.includes('provider: "deepseek-official"') && dsOverlayText.includes('model: "deepseek-v4-pro"'));
+check("capture: deepseek JSONL session event", extractHarnessSessionId("deepseek", JSON.stringify({ type: "session", sessionId: "session-abc", cwd: "/tmp" }) + "\n" + JSON.stringify({ type: "text", text: "hi" })) === "session-abc");
+const dsRes = resolveHarnessExe("deepseek");
+check("capture: deepseek dsh resolver", dsRes ? (tDs.shell === false && tDs.exe === dsRes) : (tDs.shell === true && tDs.exe === "dsh"));
+
 check("capture: no preassign without id", !buildSpawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" }).args.includes("--session-id"));
 check("capture: junk null", extractHarnessSessionId("codex", "plain text\nnot json") === null);
 check("capture: empty null", extractHarnessSessionId("claude", "") === null && extractHarnessSessionId("claude", null) === null);
@@ -605,6 +629,10 @@ const rtCu = buildRespawnTarget({ harness: "cursor", cwd: "/tmp", name: "w", pro
 check("respawn: cursor --resume", rtCu.args.includes("--resume") && rtCu.args[rtCu.args.indexOf("--resume") + 1] === "SID");
 const rtQ = buildRespawnTarget({ harness: "qwen", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "SID" });
 check("respawn: qwen --resume", rtQ.args.includes("--resume") && rtQ.args[rtQ.args.indexOf("--resume") + 1] === "SID");
+const rtDs = buildRespawnTarget({ harness: "deepseek", cwd: "/tmp", root: dsRoot, model: "deepseek-v4-pro", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "session-SID" });
+check("respawn: deepseek --session-id app flag", rtDs.args[rtDs.args.length - 2] === "--session-id" && rtDs.args[rtDs.args.length - 1] === "session-SID" && rtDs.args.indexOf("--patch") < rtDs.args.indexOf("--json") && rtDs.stdinPath === "/p.md");
+const rtDsFresh = buildRespawnTarget({ harness: "deepseek", cwd: "/tmp", root: dsRoot, name: "w", promptPath: "/p.md", prompt: "c", sessionId: null });
+check("respawn: deepseek fresh omits session flag", !rtDsFresh.args.includes("--session-id") && rtDsFresh.args.includes("--json"));
 
 const rtN = buildRespawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: null });
 check("respawn: opencode fresh (no resume flags)", !rtN.args.join(" ").includes("resume") && !rtN.args.join(" ").includes("session"));
@@ -697,6 +725,41 @@ fs.mkdirSync(path.join(qdet.p, ".qwen"), { recursive: true });
 const qdetOut = run(["cli", "init"], qdet.e, qdet.p);
 check("init: auto-detects qwen", qdetOut.includes("Detected harness markers: qwen") && fs.existsSync(path.join(qdet.p, ".qwen", "settings.json")));
 fs.rmSync(qdet.p, { recursive: true, force: true });
+
+// deepseek init adapter (headless profile: overlay + hooks bridge config)
+const dsproj = mkproj();
+run(["cli", "init", "--harness", "deepseek"], dsproj.e, dsproj.p);
+const dsHooksFile = path.join(dsproj.p, ".dsh", "crewbus-hooks.json");
+const dsOverlayFile = path.join(dsproj.p, ".dsh", "crewbus.overlay.yml");
+check("init: deepseek writes hooks config + overlay", fs.existsSync(dsHooksFile) && fs.existsSync(dsOverlayFile));
+const dsHookDoc = JSON.parse(fs.readFileSync(dsHooksFile, "utf8"));
+const dsStartCmd = (dsHookDoc.hooks.SessionStart || []).flatMap((g) => g.hooks || []).map((h) => String(h.command || "")).join(" ");
+const dsStopCmd = (dsHookDoc.hooks.Stop || []).flatMap((g) => g.hooks || []).map((h) => String(h.command || "")).join(" ");
+check("init: deepseek SessionStart uses JSON style", dsStartCmd.includes("crewbus-hook") && dsStartCmd.includes("session-start --style deepseek"));
+check("init: deepseek Stop polls deepseek style", dsStopCmd.includes("crewbus-hook") && dsStopCmd.includes("poll --style deepseek"));
+check("init: deepseek has no PostCompact hook", !dsHookDoc.hooks.PostCompact);
+const dsOverlay = fs.readFileSync(dsOverlayFile, "utf8");
+check("init: deepseek overlay is crewbus-managed insert", dsOverlay.startsWith("# crewbus-managed overlay") && dsOverlay.includes("- insert:"));
+check("init: deepseek overlay hooks bridge row", dsOverlay.includes("@deepseek-ai/dsh-hooks-claude-code") && dsOverlay.includes(`configPath: ${JSON.stringify(dsHooksFile)}`) && dsOverlay.includes(`projectDir: ${JSON.stringify(dsproj.p)}`));
+check("init: deepseek overlay MCP row", dsOverlay.includes("@deepseek-ai/dsh-mcp-client") && dsOverlay.includes("serverName: crewbus") && dsOverlay.includes(`- ${JSON.stringify(MCP.replace(/\\/g, "/"))}`) && dsOverlay.includes("failOnStartupError: true") && dsOverlay.includes("enabled: false"));
+check("init: deepseek writes no permission allowlist", !fs.existsSync(path.join(dsproj.p, ".dsh", "settings.json")));
+check("init: deepseek project overlay resolves", deepSeekProjectOverlayPath(dsproj.p, dsRoot) === dsOverlayFile);
+const beforeDsHooks = fs.readFileSync(dsHooksFile, "utf8");
+const beforeDsOverlay = fs.readFileSync(dsOverlayFile, "utf8");
+run(["cli", "init", "--harness", "deepseek"], dsproj.e, dsproj.p);
+check("init: re-run byte-identical deepseek hooks", fs.readFileSync(dsHooksFile, "utf8") === beforeDsHooks);
+check("init: re-run byte-identical deepseek overlay", fs.readFileSync(dsOverlayFile, "utf8") === beforeDsOverlay);
+const dsDocOut = run(["cli", "doctor"], dsproj.e, dsproj.p);
+check("doctor: deepseek hooks + overlay ok", dsDocOut.includes("ok    deepseek hooks .dsh/crewbus-hooks.json") && dsDocOut.includes("ok    deepseek overlay .dsh/crewbus.overlay.yml"));
+check("doctor: deepseek bridge plugin warning", dsDocOut.includes("warn  deepseek hooks bridge plugin cannot be verified") && dsDocOut.includes("dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3"));
+fs.rmSync(dsproj.p, { recursive: true, force: true });
+
+// auto-detect: .dsh marker -> deepseek
+const dsdet = mkproj();
+fs.mkdirSync(path.join(dsdet.p, ".dsh"), { recursive: true });
+const dsdetOut = run(["cli", "init"], dsdet.e, dsdet.p);
+check("init: auto-detects deepseek", dsdetOut.includes("Detected harness markers: deepseek") && fs.existsSync(path.join(dsdet.p, ".dsh", "crewbus.overlay.yml")));
+fs.rmSync(dsdet.p, { recursive: true, force: true });
 
 
 // legacy default: no markers -> opencode

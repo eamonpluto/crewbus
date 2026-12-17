@@ -46,7 +46,9 @@ into the project's `AGENTS.md` automatically, so prefer that copy):
     On opencode prefer the `dm-send` tool (same thing, plus session routing).
 4. Read your mail often. Push arrives automatically on opencode, on
     Claude Code (Stop hook + background waiters that wake the session), and
-    on grok-build (monitor event stream); everywhere else poll or block:
+    on grok-build (monitor event stream); DeepSeek Harness gets turn-boundary
+    SessionStart/Stop pushes when its experimental hooks bridge is installed;
+    everywhere else poll or block:
     ```powershell
     $BOARD inbox --from <you> [--after <msg-id>] [--json]
     $BOARD listen --from <you> [--timeout 60000]

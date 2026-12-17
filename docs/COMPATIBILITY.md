@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Seven adapters depend on fast-changing vendor surfaces (hooks, MCP behavior,
+Eight adapters depend on fast-changing vendor surfaces (hooks, MCP behavior,
 CLI flags). This table records what crewbus expects and when it was last
 verified. When a harness ships a new release, re-verify its row and update
 the date; `crewbus doctor` checks wiring presence on your machine (see
@@ -19,6 +19,7 @@ APIs — so rows below stay valid longer.
 | grok-build (`grok` 1.0.112) | Stop + PostToolUse (`{"decision":"block","reason"}` same-turn notes), `monitor`-tool event stream (`crewbus-hook monitor`, ~1s), `scheduler_create` 60s-minimum fallback | `grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js` | headless `--prompt-file` (`-p` prints + exits); default `--permission-mode auto --max-turns 50`; `--auto` = `--always-approve` (blanket, cf. `acceptEdits` middle ground) | 2026-12-16 (live CLI 1.0.112 + official updater re-checked; hooks docs citation from 2026-10-07 stands) |
 | cursor (`cursor-agent`) | sessionStart + stop, Claude-compatible envelope | `.cursor/mcp.json` (stdio) | `cursor-agent -p --force --trust` (`--auto` adds `--yolo`) | 2026-09-26; CLI flags re-checked 2026-10-07 vs `bin/lib/spawn.js:572-584` |
 | qwen (Qwen Code) | SessionStart + Stop + PostCompact in `.qwen/settings.json` (`crewbus-hook` styles; PostCompact rehydration) | stdio MCP via `.qwen/settings.json` | `--output-format json --session-id <uuid> --model <m> --max-session-turns 50`; `--auto` = `-y --approval-mode yolo`; brief positional + stdin | 2026-10-25 (vendor docs: features/hooks.md, configuration/settings.md) |
+| deepseek (`dsh` 0.3.0-rc.3, profile `headless`) | Experimental hooks bridge `@deepseek-ai/dsh-hooks-claude-code` (`SessionStart` + `Stop` in `.dsh/crewbus-hooks.json`; SessionStart requires JSON `hookSpecificOutput.additionalContext`; no compaction events). Installed via `dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3` (profiles disable automatic peer installation); config reached through the generated `--patch` overlay | stdio MCP via `@deepseek-ai/dsh-mcp-client` row in `.dsh/crewbus.overlay.yml` (manual `--patch`; DSH does not auto-discover it) | `--profile headless [--patch <project>] [--patch <model>] --json`; supervised/autoEdits = `--permission-mode workspace-write --approval-policy ask`; auto = `danger-full-access` + `never`; brief on stdin; `--add-dir <git-common-dir>` for linked worktrees; resume appends `--session-id <captured>` | 2026-12-17 (DSH npm 0.3.0-rc.3 source/docs at commit `d87fa15`; static verification only — local Node 24.11 is below DSH's `^24.22.3 \|\| >=26.13.1` engine range so live execution was not possible) |
 
 2026-12-16 re-check scope: installed adapters were probed against live binaries
 (opencode 1.19.6, Claude Code 2.1.348, Codex 0.178.0, agy 1.5.32, grok 1.0.112);
@@ -29,6 +30,19 @@ quotes survive. Claude `--max-turns` remains hidden from `--help` but is
 accepted by the parser. Antigravity uses flat handler arrays and nested
 `systemMessage.systemMessage` in `injectSteps`.
 
+2026-12-17 scope (DeepSeek): verified statically against the DSH 0.3.0-rc.3
+sources/docs (launcher grammar, patch order/replacement semantics, headless
+flags and JSON session event, permission/approval presets, model row, hooks
+bridge protocol, MCP row schema). No live binary run was possible under the
+local Node version. DeepSeek's hooks bridge is experimental; the project
+overlay is not auto-discovered, so DSH must be launched with the `--patch`
+flags crewbus supplies (spawn/launch do this automatically), and the bridge
+plugin must be installed once per profile. The bridge has no compaction event;
+`crewbus-hook compact` remains available manually. Headless auth reads
+`DEEPSEEK_API_KEY` from env, project `.env`, or `$DSH_HOME/.env` (saved GUI
+sign-in is ignored); crewbus scrubs env API keys from workers by default, so
+use project `.env` or pass `--allow-env DEEPSEEK_API_KEY`.
+
 M6 re-check scope (2026-10-07): the `CLI flags used by spawn` column above was
 re-verified against `buildSpawnTarget()` in `bin/lib/spawn.js` (line refs per
 row). The Hooks and MCP columns were NOT re-probed then (no live vendor binaries /
@@ -36,7 +50,7 @@ vendor-docs re-check performed) — their prior dates stood as-is.
 
 ## Session-id capture (for a future `respawn`)
 
-Spawn boots opencode/claude/codex/grok/qwen with JSON log output so `spawn-status`
+Spawn boots opencode/claude/codex/grok/qwen/deepseek with JSON log output so `spawn-status`
 can recover the harness session id into `worker-sessions/<name>.json`.
 Status per harness (re-check the "no" rows when vendors change flags):
 
@@ -54,16 +68,16 @@ Status per harness (re-check the "no" rows when vendors change flags):
 - cursor: no — id lives in `stream-json`, spawn uses plain print mode.
 - agy: no — `--print` emits answer text, not the conversation id.
 - qwen: yes, pre-assigned (`--session-id <uuid>` minted at boot, plus `--output-format json` corroboration; mid-run kill leaves resumable id on record).
+- deepseek: yes, log-captured (`--json` emits a `{"type":"session","sessionId":"session-<uuid>"}` event first; no fresh-run pre-assign because `--session-id` only resumes an existing persisted session with matching cwd, so a kill before first output still loses it).
 
 ## Resume commands (used by `respawn`)
 
 Honesty authority: `packages/contracts/harness.json` (`version: 1`,
-frozen-M0). `resume:true` for opencode / claude / codex / grok / qwen
-(`harness.json:15,29,43,57`); `resume:false` for antigravity / cursor /
-UIs render resume unsupported for those
-three and never fake continuity. Flags below mirror
-`buildRespawnTarget()` in `bin/lib/spawn.js:608-626` and the
-`LAUNCH_DRIVER_FALLBACK` table in `bin/lib/launch.js:24-30`.
+frozen-M0). `resume:true` for opencode / claude / codex / grok / qwen /
+deepseek; `resume:false` for antigravity / cursor / UIs render resume
+unsupported for those two and never fake continuity. Flags below mirror
+`buildRespawnTarget()` in `bin/lib/spawn.js` and the `LAUNCH_DRIVER_FALLBACK`
+table in `bin/lib/launch.js`.
 
 - opencode: `run --session <id>` (+ `--file`, `--format json` as at spawn).
 - claude: `-p --resume <id>` (never `--session-id` alongside — resume
@@ -73,6 +87,8 @@ three and never fake continuity. Flags below mirror
   precede the subcommand; prompt inline — `exec` has no `--file`).
 - grok: `--prompt-file <catch-up> -r <id>`.
 - qwen: `--resume <id>` (or `-r <id>`).
+- deepseek: parent `headless` invocation + `--patch` overlays + `--json` with
+  `--session-id <id>` appended as the last app flag.
 - agy: `-p "<catch-up>" --conversation <id>` — HONESTLY UNSUPPORTED
   (`resume:false`): no stable conversation id on stdout, so there is
   rarely an id to pass; the flag is what `respawn` would use IF one were
@@ -92,7 +108,11 @@ diagnosis.
 
 Behavioral note: `doctor` checks wiring *presence*, not live harness
 behavior — steps it cannot verify (e.g. Codex/grok MCP registration, trust
-grants, harness binaries actually running) print as `info` reminders. Where
+grants, harness binaries actually running) print as `info` reminders. For
+DeepSeek, `doctor` verifies `.dsh/crewbus-hooks.json` and
+`.dsh/crewbus.overlay.yml` presence and warns that the experimental hooks
+bridge plugin cannot be verified (it prints the `dsh plugin` install command);
+it also notes the absent PostCompact hook and credential/.env guidance. Where
 a harness binary is installed, prefer the behavioral check: invoke
 `<harness> --version` / `--help` and confirm the flags in the row above
 still exist; treat a missing binary as "not installed", not as a failure.
@@ -118,10 +138,9 @@ tree. No verified adapter, session-capture, resume, or compaction row moved:
   `packages/contracts/launch.json`, previews exact commands with
   `--dry-run`, then delegates to the SAME spawn path (`bin/crewbus.js:2929-2932`;
   no new spawn logic).
-- `crewbus harnesses [detect]`: lists the 7 drivers with live binary
-  presence via `detectHarnessBinaries()` (`bin/lib/launch.js:66-76`;
-  contracts file wins when it holds 7 drivers, else the fallback table,
-  `bin/lib/launch.js:33-41`).
+- `crewbus harnesses [detect]`: lists the 8 drivers with live binary
+  presence via `detectHarnessBinaries()` (`bin/lib/launch.js`; contracts
+  file wins when it holds 8 drivers, else the fallback table).
 - `relay pair qr`: prints the one-time `crewbus://pair` URL (secret in
   `#fragment`, never query) alongside the plain token
   (`bin/crewbus.js:4523-4530`; `buildPairUrl`, `bin/lib/launch.js:127-132`).
@@ -148,8 +167,9 @@ tree. No verified adapter, session-capture, resume, or compaction row moved:
 Explicit statement: none of the above renames, removes, or re-semantics any
 `spawn` flag, session-capture shape, `respawn` flag, or compaction hook in the
 verified rows — `buildSpawnTarget()` (`bin/lib/spawn.js:493-596`) and the
-`harness.json` driver truth (7 drivers, `resume` flags) are unchanged, and the
-control plane reads that same table through `launchDrivers()`.
+`harness.json` driver truth (now 8 drivers — the original 7 plus DeepSeek
+in a later pass, `resume` flags included) is read by the control plane through
+`launchDrivers()`.
 Carve-out (not this pass): the grok compaction row below was rewritten to
 2026-10-07 by concurrent in-progress work (grok `PostCompact` init/doctor
 wiring, uncommitted in `bin/crewbus.js`) — its vendor-docs citation was not
@@ -178,6 +198,7 @@ automatically via `experimental.session.compacting`.
 | cursor (`cursor-agent`) | `preCompact` (lowercase c) in `.cursor/hooks.json` — observational only (`user_message` output; cannot block or follow up). Claude-format `PreCompact` also maps via third-party hooks | 2026-10-05 (vendor docs: cursor.com/docs/hooks, third-party-hooks) |
 | grok-build (`grok`) | `PostCompact` in `.grok/hooks/crewbus.json` (`crewbus-hook compact` rehydration, same invocation shape as claude/codex; project hooks need folder trust — `/hooks-trust` or launch with `--trust`). Fallback for older grok builds: run `crewbus-hook compact --from <you>` as the first post-compaction step, or surface it via the `monitor` stream | 2026-10-07 (vendor docs: docs.x.ai/build/features/hooks — `PreCompact`/`PostCompact` lifecycle events, hook JSON in `~/.grok/hooks/*.json` or `<project>/.grok/hooks/*.json`, event JSON on stdin (`hookEventName`, `sessionId`, `cwd`, `workspaceRoot`) + `GROK_*` env vars, `type` `command`/`http`, project hooks require trust); binary version re-checked 2026-12-16 (1.0.112) |
 | qwen (Qwen Code) | `PostCompact` in `.qwen/settings.json` (`crewbus-hook compact` rehydration, same invocation shape as claude/codex) | 2026-10-25 (vendor docs: features/hooks.md) |
+| deepseek (`dsh`) | none — the headless hooks bridge supports only `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStart`, `SubagentStop`; no compaction event. Run `crewbus-hook compact --from <you>` manually after compaction if needed | 2026-12-17 (DSH 0.3.0-rc.3 hooks-bridge docs/source; static) |
 
 ## Permission pre-approvals
 
@@ -198,6 +219,7 @@ or unrelated commands/tools.
 | codex (Codex CLI) | none (project-local) — skipped | nothing (code comment in `applyHarness`) | `approval_policy`, `mcp_servers.*.approval_mode` (TOML user config; project `.codex/config.toml` needs folder trust first). Note: `spawn` injects `-c approval_policy="never"`, `--dangerously-bypass-hook-trust`, and dynamic ephemeral MCP configuration via `-c mcp_servers.crewbus.*` at runtime (resolved real exe runs `shell:false`; `-c` is marked deprecated in 0.178.0 help but still required) | verified 2026-12-16 against live Codex CLI 0.178.0 (flags + MCP list re-checked) |
 | grok-build (`grok`) | none (project-local JSON) — skipped | nothing (code comment in `applyHarness`) | `[permission]` rules in `.grok/config.toml` (TOML — no zero-dep-safe merge); note grok reads Claude-compat `.claude/settings.json`, covered under `--harness claude` | unverified (vendor docs: docs.x.ai permissions; community config reference) |
 | antigravity (`agy`) | none (project-local) — skipped | nothing (code comment in `applyHarness`) | `permissions.allow` with `mcp(server/*)`, `command(...)` lives in GLOBAL `~/.gemini/antigravity-cli/settings.json`, which init never touches | unverified for project-local (vendor docs: antigravity.google permissions) |
+| deepseek (`dsh`) | none — skipped | nothing (code comment in `applyHarness`); permissions come from spawn/launch flags (`--permission-mode` + `--approval-policy`) | no project-local allowlist surface used; `--auto` maps to `danger-full-access` + `never` approval, `autoEdits` warns and maps to supervised (`workspace-write` + `ask`) | 2026-12-17 (DSH 0.3.0-rc.3 headless/permission sources; static) |
 | copilot | n/a — skipped | nothing (not an `init --harness` adapter) | all copilot approval policy | unverified (no adapter in this repo) |
 
 Verification: `node test/crewbus.approvals-init.mjs` asserts the three
@@ -235,6 +257,7 @@ Start with `crewbus doctor` — it validates board resolution, working copy path
 | Symptom | Probable Cause | Corrective Action |
 |---|---|---|
 | `offline - harness detection failed` | Harness CLI binary is missing from system `PATH` | Run `crewbus harnesses detect`. Install the harness CLI (e.g. `claude`, `opencode`) and verify `PATH`. |
+| DeepSeek headless auth fails / ignores saved login | DSH headless reads `DEEPSEEK_API_KEY` from env, project `.env`, or `$DSH_HOME/.env`; saved GUI sign-in is ignored, and crewbus scrubs env API keys from workers by default | Put the key in project `.env`, or pass `--allow-env DEEPSEEK_API_KEY`; confirm `dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3` for hooks |
 | `no route worked (Aborted)` | Socket timeout or firewall drop during QR pairing | Mobile shell v0.6.4+ retries automatically; check Wi-Fi / LAN route or use Tailscale. |
 | Split board / different inboxes | Agents resolved different `.crewbus/` directories | Check `[board <path>]` echo in CLI output. Set `CREWBUS_DIR` explicitly. |
 | `wrong token` / auth failure | Token missing or from a different name | Tokens print once at mint. Reuse the saved token or run `crewbus token rotate --from <name>`. |

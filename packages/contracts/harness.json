@@ -103,6 +103,25 @@
       "permissionMap": { "supervised": "default prompts", "autoEdits": "--approval-mode auto-edit", "auto": "--approval-mode auto or -y", "full": "-y --approval-mode yolo" },
       "spawnArgs": "--output-format json -y --approval-mode yolo \"<brief inline>\"",
       "resumeArgs": "--resume <id> \"<catchup inline>\""
+    },
+    {
+      "driver": "deepseek",
+      "displayName": "DeepSeek Harness",
+      "binary": "dsh",
+      "versionProbe": ["--version"],
+      "briefDelivery": "stdin",
+      "sessionCapture": "log",
+      "sessionKeys": ["sessionId", "session_id"],
+      "resume": true,
+      "capabilities": { "jsonLog": true, "preassign": false, "compactionHook": "unsupported", "autoModes": ["--approval-policy never"] },
+      "permissionMap": {
+        "supervised": "--permission-mode workspace-write --approval-policy ask",
+        "autoEdits": "not offered — workspace-write + ask + loud note",
+        "auto": "--permission-mode danger-full-access --approval-policy never",
+        "full": "--permission-mode danger-full-access --approval-policy never --i-understand-danger"
+      },
+      "spawnArgs": "--profile headless [--patch <project>] [--patch <model>] --json --permission-mode <mode> --approval-policy <policy> < brief",
+      "resumeArgs": "--profile headless [--patch <project>] [--patch <model>] --json --permission-mode <mode> --approval-policy <policy> --session-id <id> < catchup"
     }
   ]
 }

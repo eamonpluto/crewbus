@@ -125,6 +125,8 @@ const okJson = (payload, status = 200) => ({ status, payload });
   check("client: dryRun defaults true in outgoing body", dry.ok === true && net === 1);
   const multi = await c0.launch({ from: "lead", token: "abt-x", harnesses: ["opencode", "claude"], body: "cross team", cwd: "/tmp/repo" });
   check("client: multi-harness with cwd accepted", multi.ok === true && net === 2);
+  const ds = await c0.launch({ from: "lead", token: "abt-x", harness: "deepseek", body: "deep probe" });
+  check("client: deepseek harness accepted", ds.ok === true && net === 3);
   check("client: getWorkspace, setWorkspace, getHarnesses, getModels exposed", typeof c0.getWorkspace === "function" && typeof c0.setWorkspace === "function" && typeof c0.getHarnesses === "function" && typeof c0.getModels === "function");
 }
 

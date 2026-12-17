@@ -47,9 +47,10 @@ const HARNESS_BIN = {
   grok: "grok",
   cursor: "cursor-agent",
   qwen: "qwen",
+  deepseek: "dsh",
 };
 
-for (const h of ["opencode", "claude", "codex", "antigravity", "grok", "cursor", "qwen"]) {
+for (const h of ["opencode", "claude", "codex", "antigravity", "grok", "cursor", "qwen", "deepseek"]) {
   const bin = HARNESS_BIN[h];
   let present = false;
   try {

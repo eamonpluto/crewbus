@@ -1,5 +1,14 @@
 # Changelog
 
+## 11.6.0
+
+DeepSeek Harness (`dsh`) first-class driver integration.
+
+- **DeepSeek driver (`deepseek`)**: Added the 8th harness driver across `packages/contracts/harness.json` and `launch.json`, launcher/spawn/respawn/relay/web/mobile catalogs, and init/doctor. Uses `dsh --profile headless --json`, stdin briefs, `--permission-mode` + `--approval-policy` mapping (`autoEdits` warns and maps to supervised), and log-captured session IDs from the initial JSON `session` event; resume appends `--session-id <id>`.
+- **Project wiring + model overlays**: `init --harness deepseek` writes `.dsh/crewbus-hooks.json` (SessionStart/Stop via the experimental hooks bridge, which needs `@deepseek-ai/dsh-hook-protocol` installed alongside it because profiles disable automatic peer installation) and a marked `.dsh/crewbus.overlay.yml` (hooks bridge + `crewbus` MCP rows); unmanaged overlays are preserved unless `--force`. Spawn/launch pass the overlay via `--patch`, select `deepseek-flash`/`deepseek-v4-pro` with a generated model overlay, and add `--add-dir <git-common-dir>` for linked worktrees.
+- **Hook helper + doctor**: `crewbus-hook session-start --style deepseek` emits the required JSON `hookSpecificOutput.additionalContext` payload and `poll --style deepseek` uses the Stop block envelope. Doctor verifies DeepSeek wiring, warns that the bridge plugin cannot be verified, and notes the absent PostCompact hook plus `DEEPSEEK_API_KEY`/`.env` credential guidance.
+- **Docs/tests**: Added DeepSeek coverage to harness, launch, web, mobile client, and integration tests plus README/HTML/architecture/compatibility/delivery docs and templates. Verification is static against DSH 0.3.0-rc.3 sources because the local Node 24.11 is below DSH's required engine range.
+
 ## 11.5.4
 
 Harness compatibility refresh, Antigravity and Codex integration fixes, and test-suite cleanup.

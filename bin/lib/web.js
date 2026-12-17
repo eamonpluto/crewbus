@@ -890,6 +890,7 @@ details.tech-details summary { cursor: pointer; font-weight: 500; user-select: n
           <option value="cursor">Cursor</option>
           <option value="grok">Grok</option>
           <option value="qwen">Qwen</option>
+          <option value="deepseek">DeepSeek</option>
         </select>
       </div>
 
@@ -1771,7 +1772,7 @@ function renderHarnessCards(){
   if(!container)return;
   var detected=window.__harnesses||[];
   var selected=window.__selectedHarnesses||['claude'];
-  var list=['claude','codex','opencode','cursor','antigravity','grok','qwen'];
+  var list=['claude','codex','opencode','cursor','antigravity','grok','qwen','deepseek'];
   var counts={};
   (window.__workers||[]).forEach(function(w){
     if(w.alive&&w.driver) counts[w.driver]=(counts[w.driver]||0)+1;
@@ -3185,7 +3186,7 @@ export async function handleApiLaunch(d, body) {
       const t = buildSpawnTarget({
         harness: driver, model: modelForIndex(models, i),
         auto: p.permission === "auto" || p.permission === "full" ? true : undefined,
-        maxTurns: p.maxTurns, allowTools: p.allowTools, cwd,
+        maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root,
         name: to, promptPath: path.join("<board>", "logs", `${to}-<stamp>.prompt.md`), prompt: previewPrompt,
       });
       return { to, harness: driver, command: formatSpawnCmd(t) };

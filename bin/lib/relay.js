@@ -200,7 +200,7 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
     return s;
   }).filter(Boolean);
   if (harnesses.length === 0) harnesses.push("opencode");
-  const validHarnesses = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen"];
+  const validHarnesses = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"];
   for (const h of harnesses) {
     if (!validHarnesses.includes(h)) {
       throw webErr(400, `unknown harness "${h}" (want ${validHarnesses.join("|")})`);

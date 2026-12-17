@@ -90,6 +90,11 @@ export const HARNESS_MODELS = {
     { id: 'qwen3.8-flash', label: 'Qwen 3.8 Flash' },
     { id: 'deepseek-v4-pro-0813', label: 'DeepSeek v4 Pro' },
   ],
+  deepseek: [
+    { id: '', label: 'Default' },
+    { id: 'deepseek-flash', label: 'DeepSeek-V4.1-Flash' },
+    { id: 'deepseek-v4-pro', label: 'DeepSeek-V4-Pro' },
+  ],
 };
 
 const DEF_HARNESSES = [
@@ -100,6 +105,7 @@ const DEF_HARNESSES = [
   { driver: 'grok' },
   { driver: 'cursor' },
   { driver: 'qwen' },
+  { driver: 'deepseek' },
 ];
 
 export function LaunchScreen({ ctx, navigation, route }) {

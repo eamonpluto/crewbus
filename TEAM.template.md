@@ -11,7 +11,7 @@ this.)
 ```powershell
 npm i -g crewbus
 cd <project>
-crewbus init --harness <opencode|claude|codex|antigravity|grok|cursor|qwen>
+crewbus init --harness <opencode|claude|codex|antigravity|grok|cursor|qwen|deepseek>
 crewbus doctor   # confirm all-ok before anything else
 ```
 

@@ -4,6 +4,7 @@
 // Mirrors packages/contracts/{harness,launch,pairing}.json (v1 frozen M0).
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { shellChildSpec, shellChildOptions } from "./kidproc.js";
@@ -29,6 +30,7 @@ export const LAUNCH_DRIVER_FALLBACK = [
   { driver: "antigravity", displayName: "Antigravity", binary: "agy", briefDelivery: "inline", sessionCapture: "none", resume: false, spawnArgs: "--print --mode accept-edits \"<brief>\"", resumeArgs: "unsupported (no stable conversation id)" },
   { driver: "cursor", displayName: "Cursor", binary: "cursor-agent", briefDelivery: "inline", sessionCapture: "none", resume: false, spawnArgs: "cursor-agent -p --force --trust \"<brief>\"", resumeArgs: "unsupported (id lives in stream-json)" },
   { driver: "qwen", displayName: "Qwen Code", binary: "qwen", briefDelivery: "inline", sessionCapture: "preassigned", resume: true, spawnArgs: "--output-format json -y --approval-mode yolo \"<brief>\"", resumeArgs: "--resume <id> \"<catchup>\"" },
+  { driver: "deepseek", displayName: "DeepSeek Harness", binary: "dsh", briefDelivery: "stdin", sessionCapture: "log", resume: true, spawnArgs: "--profile headless --json <mode flags> < brief", resumeArgs: "--profile headless --json <mode flags> --session-id <id> < catchup" },
 ];
 // Resolve the driver table: contracts file wins, fallback otherwise.
 export function launchDrivers() {
@@ -36,7 +38,7 @@ export function launchDrivers() {
     const here = path.dirname(new URL(import.meta.url).pathname);
     const p = path.join(here, "..", "..", "packages", "contracts", "harness.json");
     const doc = JSON.parse(fs.readFileSync(p, "utf8"));
-    if (doc && Array.isArray(doc.drivers) && doc.drivers.length >= 7) return doc.drivers;
+    if (doc && Array.isArray(doc.drivers) && doc.drivers.length >= 8) return doc.drivers;
   } catch {}
   return LAUNCH_DRIVER_FALLBACK;
 }
@@ -157,6 +159,10 @@ export const HARNESS_MODELS = {
     { id: "qwen3.8-flash", label: "Qwen 3.8 Flash (Fast / High-Throughput)", tier: "fast" },
     { id: "deepseek-v4-pro-0813", label: "DeepSeek v4 Pro (Coding & Math)", tier: "frontier" },
     { id: "qwen-coder-plus", label: "Qwen Coder Plus (Code Specialist)", tier: "standard" },
+  ],
+  deepseek: [
+    { id: "deepseek-flash", label: "DeepSeek-V4.1-Flash (Fast Coding, 1M Context)", tier: "fast" },
+    { id: "deepseek-v4-pro", label: "DeepSeek-V4-Pro (Flagship Reasoning & Coding, 1M Context)", tier: "frontier" },
   ],
 };
 
@@ -340,6 +346,9 @@ export function validateLaunchPlan(raw) {
   const permission = r.permission === undefined || r.permission === null || String(r.permission) === "" ? "supervised" : String(r.permission);
   if (!LAUNCH_PERMISSIONS.includes(permission)) errors.push("bad permission \"" + r.permission + "\"");
   if (permission === "auto" || permission === "full") warnings.push("permission " + permission + " runs unattended — prefer an isolated runner");
+  if (permission === "autoEdits" && harnesses.includes("deepseek")) {
+    warnings.push("deepseek has no autoEdits middle ground — mapping autoEdits to supervised (workspace-write + ask)");
+  }
   if (permission === "full" && !r.iUnderstandDanger && !r.yes) errors.push("--permission full needs --i-understand-danger (or --yes headless)");
 
   const lifetime = r.lifetime === undefined || r.lifetime === null || String(r.lifetime) === "" ? "oneshot" : String(r.lifetime);

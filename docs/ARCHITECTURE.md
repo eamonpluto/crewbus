@@ -8,7 +8,7 @@ This document serves as the canonical technical architectural reference for crew
 
 ## 1. System Overview & Core Philosophy
 
-crewbus is a **zero-dependency, local-first collaboration layer** for mixed-harness AI coding agents (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, and Qwen Code).
+crewbus is a **zero-dependency, local-first collaboration layer** for mixed-harness AI coding agents (opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, Qwen Code, and DeepSeek Harness).
 
 - **No central server or daemon required:** On a single machine, coordination is mediated through a directory of atomic JSON files (`.crewbus/`).
 - **Single primitive:** Send an immutable message directly to another agent (`crewbus send --to <recipient>`).
@@ -69,6 +69,7 @@ crewbus gather --batch <batch-id>
 ### 3.3 Session Compaction & Recovery
 Harnesses periodically compact context windows during multi-hour runs. To prevent agents from losing their identity:
 - `crewbus recover [--session <id>]` inspects registered board bindings, token-file hashes, and working directory markers to restore identity without creating duplicate accounts.
+- DeepSeek Harness's experimental hooks bridge has no compaction event; use `crewbus-hook compact --from <you>` (or `crewbus recover`) manually after a compaction when running DeepSeek.
 - `respawn` captures session IDs and refreshes process timestamps (`spawnedAt`), ensuring continuity across process restarts.
 
 ---

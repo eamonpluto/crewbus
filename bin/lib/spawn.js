@@ -415,7 +415,7 @@ export function resolveHarnessExe(harness) {
   if (harness === "opencode") return resolveOpencodeExe();
   if (_harnessExeCache[harness] !== undefined) return _harnessExeCache[harness];
   _harnessExeCache[harness] = null;
-  const binName = harness === "antigravity" ? "agy" : harness;
+  const binName = harness === "antigravity" ? "agy" : harness === "deepseek" ? "dsh" : harness;
   try {
     const probe = process.platform === "win32" ? "where" : "which";
     const out = execFileSync(probe, [binName], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 });
@@ -490,7 +490,69 @@ export function modelListErrors(models) {
   return errors;
 }
 
-export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, name, promptPath, prompt, sessionId }) { // line 4114
+function gitCommonDirPath(cwd) {
+  if (!cwd) return null;
+  try {
+    const raw = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
+    }).trim();
+    return raw ? path.resolve(raw) : null;
+  } catch {
+    try {
+      const raw = execFileSync("git", ["rev-parse", "--git-common-dir"], {
+        cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000,
+      }).trim();
+      return raw ? path.resolve(cwd, raw) : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function pathContains(parent, child) {
+  const norm = (p) => {
+    const r = path.resolve(p);
+    return process.platform === "win32" ? r.toLowerCase() : r;
+  };
+  const rel = path.relative(norm(parent), norm(child));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+export function deepSeekProjectOverlayPath(cwd, root) {
+  if (cwd) {
+    const direct = path.join(cwd, ".dsh", "crewbus.overlay.yml");
+    if (fs.existsSync(direct)) return direct;
+    const common = gitCommonDirPath(cwd);
+    if (common) {
+      const main = path.join(path.dirname(common), ".dsh", "crewbus.overlay.yml");
+      if (fs.existsSync(main)) return main;
+    }
+  }
+  if (root) {
+    const nearBoard = path.join(path.dirname(root), ".dsh", "crewbus.overlay.yml");
+    if (fs.existsSync(nearBoard)) return nearBoard;
+  }
+  return null;
+}
+
+export function deepSeekModelOverlayPath(root, model) {
+  if (!root || !model) return null;
+  const hash = crypto.createHash("sha256").update(String(model)).digest("hex").slice(0, 16);
+  return path.join(root, "logs", "dsh-overlays", `model-${hash}.yml`);
+}
+
+export function writeDeepSeekModelOverlay(root, model) {
+  const file = deepSeekModelOverlayPath(root, model);
+  if (!file) return null;
+  const content = `- id: agent-default-model\n  provider: "deepseek-official"\n  model: ${JSON.stringify(String(model))}\n`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let cur = null;
+  try { cur = fs.readFileSync(file, "utf8"); } catch {}
+  if (cur !== content) fs.writeFileSync(file, content);
+  return file;
+}
+
+export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // line 4114
   const quoteFree = (s) => String(s).replace(/"/g, "'");
   if (harness === "opencode") {
     const shortMsg = `you are '${name}': read the attached brief and follow it`;
@@ -596,7 +658,20 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     qargs.push(quoteFree(`you are '${name}': read the brief at ${promptPath} and follow it`));
     return { exe: "qwen", args: qargs, shell: true, stdinPath: promptPath };
   }
-  fail(`unknown --harness "${harness}" (want opencode|claude|codex|grok|antigravity|cursor|qwen)`);
+  if (harness === "deepseek") {
+    if (model && !root) fail("deepseek model selection requires a board root");
+    const dargs = ["--profile", "headless"];
+    const projectOverlay = deepSeekProjectOverlayPath(cwd, root);
+    if (projectOverlay) dargs.push("--patch", projectOverlay);
+    if (model) dargs.push("--patch", deepSeekModelOverlayPath(root, model));
+    dargs.push("--json", "--permission-mode", auto ? "danger-full-access" : "workspace-write", "--approval-policy", auto ? "never" : "ask");
+    const common = gitCommonDirPath(cwd);
+    if (common && cwd && !pathContains(cwd, common)) dargs.push("--add-dir", common);
+    const exe = resolveHarnessExe("deepseek");
+    if (exe) return { exe, args: dargs, shell: false, stdinPath: promptPath };
+    return { exe: "dsh", args: dargs, shell: true, stdinPath: promptPath };
+  }
+  fail(`unknown --harness "${harness}" (want opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek)`);
 }
 
 // Resume targets for `respawn` (slice 2): same worker name, same conversation,
@@ -604,30 +679,31 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
 // opencode `run --session`, claude `-p --resume` (never --session-id: it
 // cannot combine with --resume), codex `exec <parent opts> resume <id>`
 // (parent options precede the subcommand), grok `-r`, agy `--conversation`,
-// cursor `--resume`. File/stdin plumbing mirrors buildSpawnTarget.
-export function buildRespawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, name, promptPath, prompt, sessionId }) { // respawn slice 2
+// cursor `--resume`, deepseek `--session-id`. File/stdin plumbing mirrors buildSpawnTarget.
+export function buildRespawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // respawn slice 2
   // No captured session id (the respawn --fresh fallback when a
   // harness id could not be captured): plain fresh boot of the catch-up
   // brief — the same command shape as spawn.
   if (!sessionId) {
-    return buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, name, promptPath, prompt });
+    return buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
   }
   if (harness === "codex") {
-    const base = buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, name, promptPath, prompt });
+    const base = buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
     // Point at the catch-up file (which links the original brief), not the
     // original brief — otherwise the worker never sees the restart context.
     const positional = String(`you are '${name}': read the catch-up brief at ${promptPath} and follow it`).replace(/"/g, "'");
     return { ...base, args: [...base.args.slice(0, -1), "resume", sessionId, positional] };
   }
-  const t = buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, name, promptPath, prompt });
+  const t = buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
   const flag = harness === "opencode" ? ["--session", sessionId]
     : harness === "claude" ? ["--resume", sessionId]
     : harness === "grok" ? ["-r", sessionId]
     : harness === "antigravity" ? ["--conversation", sessionId]
     : harness === "cursor" ? ["--resume", sessionId]
     : harness === "qwen" ? ["--resume", sessionId]
+    : harness === "deepseek" ? ["--session-id", sessionId]
     : null;
-  if (!flag) fail(`unknown --harness "${harness}" (want opencode|claude|codex|grok|antigravity|cursor|qwen)`);
+  if (!flag) fail(`unknown --harness "${harness}" (want opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek)`);
   return { ...t, args: [...t.args, ...flag] };
 }
 
@@ -683,7 +759,7 @@ function cleanSessionId(raw) {
 
 // Harness driver allowlist (mirrors packages/contracts/harness.json drivers;
 // unknown values are omitted, never invented).
-export const KNOWN_HARNESS_DRIVERS = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen"];
+export const KNOWN_HARNESS_DRIVERS = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"];
 
 export function cleanHarnessDriver(raw) {
   const s = String(raw === undefined || raw === null ? "" : raw).trim().toLowerCase();
@@ -1182,6 +1258,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
   // (tests); otherwise mint fresh. opencode/codex rely on log parsing
   // (early event stream / thread.started); cursor/agy offer neither.
   let preId = sessionId && String(sessionId).trim() ? String(sessionId).trim() : undefined;
+  if (preId && spawnOpts.harness === "deepseek") preId = undefined;
   if (!preId && (spawnOpts.harness === "claude" || spawnOpts.harness === "grok" || spawnOpts.harness === "qwen")) {
     try {
       preId = crypto.randomUUID();
@@ -1189,6 +1266,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
       preId = undefined;
     }
   }
+  if (spawnOpts.harness === "deepseek") writeDeepSeekModelOverlay(root, spawnOpts.model);
   const target = buildSpawnTarget({ ...spawnOpts, name: to, promptPath, prompt: finalPrompt, sessionId: preId });
   const { pid } = launchWorkerProcess({ exe: target.exe, args: target.args, shell: target.shell, cwd, env: childEnv, logPath, stdinPath: target.stdinPath });
   touchAgent(d, to, { spawnedPid: pid, spawnedAt: new Date().toISOString(), spawnedBy: from, briefId: id, lastDir: cwd, budgetTokens, budgetMinutes, budgetSince: (budgetTokens !== undefined || budgetMinutes !== undefined) ? new Date().toISOString() : undefined, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, spawnedHarness: cleanHarnessDriver(spawnOpts.harness), spawnedEnvScrubbed: scrub.kept ? 0 : scrub.scrubbed.length });
@@ -1220,7 +1298,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
 // briefId/harnessSessionId; spawnedAt refreshes to the new pid launch and
 // respawnCount increments.
 export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId, attempt, origPromptPath, extraBody, logDir }) { // respawn slice 2
-  const { harness, cwd } = spawnOpts;
+  const { harness, cwd, root } = spawnOpts;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const catchup = buildRespawnBrief({
     name: to, attempt, origPromptPath, briefId,
@@ -1249,6 +1327,7 @@ export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId
   // the interrupted turn instead of starting fresh (no-op when the last
   // turn completed).
   if (harness === "claude") childEnv.CLAUDE_CODE_RESUME_INTERRUPTED_TURN = "1";
+  if (harness === "deepseek") writeDeepSeekModelOverlay(root, spawnOpts.model);
   const target = buildRespawnTarget({ ...spawnOpts, name: to, promptPath, prompt: catchup, sessionId });
   const { pid } = launchWorkerProcess({ exe: target.exe, args: target.args, shell: target.shell, cwd, env: childEnv, logPath, stdinPath: target.stdinPath });
   // New pid + new launch stamp: spawnedAt must track the process the record

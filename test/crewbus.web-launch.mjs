@@ -74,8 +74,9 @@ const webAt = await web.waitFor(/crewbus web at http:\/\/(\S+)/);
 const webBase = `http://${webAt[1]}`;
 
 const harn = await httpCall(webBase, "GET", "/api/harnesses");
-check("web: GET /api/harnesses 200 x7", harn.status === 200 && Array.isArray(harn.json) && harn.json.length === 7);
+check("web: GET /api/harnesses 200 x8", harn.status === 200 && Array.isArray(harn.json) && harn.json.length === 8);
 check("web: harnesses carry brief+resume", Array.isArray(harn.json) && harn.json.every((r) => r.briefDelivery && typeof r.resume === "boolean"));
+check("web: harnesses include deepseek dsh", Array.isArray(harn.json) && harn.json.some((r) => r.driver === "deepseek" && r.binary === "dsh" && r.briefDelivery === "stdin"));
 
 const routes = await httpCall(webBase, "GET", "/api/routes");
 check("web: GET /api/routes shape", routes.status === 200 && !!routes.json && Array.isArray(routes.json.advertisedRoutes) && typeof routes.json.envId === "string");
@@ -92,6 +93,9 @@ check("web: POST /api/launch dry-run carries orchestrator model", dryCoordModel.
 
 const dryNone = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", lead: "none", body: "audit scope", dryRun: true });
 check("web: POST /api/launch ignores legacy lead field", dryNone.status === 200);
+
+const dryDs = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "deepseek", body: "audit scope", dryRun: true });
+check("web: POST /api/launch dry-run deepseek headless", dryDs.status === 200 && dryDs.json && dryDs.json.commands && dryDs.json.commands.length === 1 && dryDs.json.commands[0].command.includes("--profile headless") && dryDs.json.commands[0].command.includes("--json") && dryDs.json.commands[0].command.includes("--permission-mode"));
 
 const badLeadGen = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "generic", body: "x", dryRun: true });
 check("web: POST /api/launch generic 400", badLeadGen.status === 400);
@@ -155,7 +159,7 @@ const rRoutes = await httpCall(relayBase, "GET", "/api/routes");
 check("relay: GET /api/routes carries hints", rRoutes.status === 200 && Array.isArray(rRoutes.json.advertisedRoutes) && rRoutes.json.advertisedRoutes.length === 2);
 
 const rHarn = await httpCall(relayBase, "GET", "/api/harnesses");
-check("relay: GET /api/harnesses 200 x7", rHarn.status === 200 && Array.isArray(rHarn.json) && rHarn.json.length === 7);
+check("relay: GET /api/harnesses 200 x8", rHarn.status === 200 && Array.isArray(rHarn.json) && rHarn.json.length === 8 && rHarn.json.some((r) => r.driver === "deepseek"));
 
 const hz = await httpCall(relayBase, "GET", "/healthz");
 check("relay: /healthz carries advertisedRoutes", hz.status === 200 && Array.isArray(hz.json.advertisedRoutes) && hz.json.advertisedRoutes.length === 2);

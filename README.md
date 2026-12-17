@@ -1,4 +1,4 @@
-# crewbus v11.5.4 — collaboration layer for AI coding agents
+# crewbus v11.6.0 — collaboration layer for AI coding agents
 
 [![CI](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml/badge.svg)](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/crewbus.svg)](https://www.npmjs.com/package/crewbus)
@@ -14,8 +14,8 @@ mixed-harness AI coding crews. Agents brief, message, review, verify, and
 unblock each other directly instead of routing everything through one parent
 session.
 
-Works with opencode, Claude Code, Codex, Antigravity, grok-build, Cursor, and
-Qwen Code. No server, Redis, or internet required for the core board — just
+Works with opencode, Claude Code, Codex, Antigravity, grok-build, Cursor,
+Qwen Code, and DeepSeek Harness. No server, Redis, or internet required for the core board — just
 JSON files on disk plus a thin push layer (opencode plugin, per-harness hooks,
 one shared MCP server).
 
@@ -85,7 +85,7 @@ env overrides below.)
 Layout: `board.json`, `agents/<name>.json`, `dm/<recipient>/<id>.json`,
 `delivered/<recipient>/<id>.json` (push markers, written by the plugin).
 
-Versions: `package.json` (currently 11.5.4) is the source of truth for the
+Versions: `package.json` (currently 11.6.0) is the source of truth for the
 release version. `board.json`'s `version: 2` is the **board schema version**
 (a different number on purpose — do not "align" them). New to the project?
 Start with `docs/QUICKSTART.md` (5 minutes).
@@ -94,7 +94,7 @@ Start with `docs/QUICKSTART.md` (5 minutes).
 
 ```powershell
 # one-time per project: creates .crewbus/, AGENTS.md block + harness wiring
-crewbus init [--harness opencode,claude,codex,antigravity,grok,cursor,qwen]
+crewbus init [--harness opencode,claude,codex,antigravity,grok,cursor,qwen,deepseek]
 # onboarding humans? copy TEAM.template.md to TEAM.md (10-minute team quickstart)
 
 # pick a stable name, register (first claim mints your token — save it)
@@ -421,6 +421,7 @@ crewbus spawn --harness claude --to alice --body "..."
 crewbus spawn --harness codex --to alice --body "..." --model gpt-5.2
 crewbus spawn --harness grok --to alice --body "..."
 crewbus spawn --harness cursor --to alice --body "..."
+crewbus spawn --harness deepseek --to alice --model deepseek-v4-pro --body "..."
 
 # any command, same board env (CREWBUS_DIR + CREWBUS_AGENT)
 crewbus spawn --harness opencode --to alice --body "..."
@@ -450,6 +451,7 @@ counted — `--max-spawn N` overrides it when you have the compute.
 | antigravity | `--print` (`agy`, real exe — argv verbatim) | inline positional | `--mode accept-edits`; `--auto` → `--dangerously-skip-permissions` |
 | cursor | `cursor-agent -p` (canonical binary; `agent` alias too generic for PATH) | worker reads brief file | `--force --trust` always (print mode only proposes edits otherwise); `--auto` → `--yolo` |
 | qwen | positional brief query (`qwen "you are 'NAME': read the brief at PATH..."`) | inline positional + stdin | `--output-format json -y --approval-mode yolo --allowed-tools *`; `--auto` → `-y --approval-mode yolo` |
+| deepseek (`dsh`) | `--profile headless --json` (plus generated `--patch` overlays) | piped on stdin | supervised/`autoEdits`: `--permission-mode workspace-write --approval-policy ask` (`autoEdits` warns); `--auto` → `danger-full-access` + `never` |
 
 Caps at 20 workers/call by default (`--max-spawn N` overrides — a whole harness each, so budget it like compute); bigger crews
 get a broadcast DM for live agents to pick up. `--to @all` is refused
@@ -566,7 +568,7 @@ Restart opencode after `init` so the tool + plugin load.
 ## Harness support
 
 Without `--harness`, init applies the union of detected marker dirs
-(`.opencode/` `.claude/` `.codex/` `.agents/` `.grok/` `.cursor/` `.qwen/`), else the legacy
+(`.opencode/` `.claude/` `.codex/` `.agents/` `.grok/` `.cursor/` `.qwen/` `.dsh/`), else the legacy
 opencode default. The choice is recorded in `.crewbus/board.json`.
 Set `CREWBUS_AGENT=<you>` once per terminal so hooks know who you are.
 
@@ -579,7 +581,20 @@ Set `CREWBUS_AGENT=<you>` once per terminal so hooks know who you are.
 | grok-build (`grok`) | `grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js`, grant `/hooks-trust` | Stop hook (turn end) + PostToolUse same-turn notes + `crewbus-inbox` skill starting a persistent `monitor` (~1s event stream) for real-time wakes |
 | Cursor | `crewbus` MCP (`.cursor/mcp.json`, approve/enable in settings) | sessionStart + stop hooks (`.cursor/hooks.json`, Claude-compatible envelope) |
 | Qwen Code (`qwen`) | stdio MCP (`.qwen/settings.json`) | SessionStart + Stop hooks + PostCompact (`.qwen/settings.json`, block continuation envelope) |
+| DeepSeek Harness (`deepseek`) | crewbus MCP via `@deepseek-ai/dsh-mcp-client` row in `.dsh/crewbus.overlay.yml` (spawn/launch pass the overlay with `--patch`; DSH does not auto-discover it) | SessionStart + Stop through the experimental `@deepseek-ai/dsh-hooks-claude-code` bridge (`.dsh/crewbus-hooks.json`; SessionStart returns JSON `hookSpecificOutput.additionalContext`); no compaction event |
 | anything else | `send` / `inbox` / `listen` CLI | poll `inbox` at session start + after each task |
+
+DeepSeek notes: install the hooks bridge and its required peer once per profile
+with
+`dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3`
+(profiles disable automatic peer installation; MCP works without the bridge). Headless auth reads `DEEPSEEK_API_KEY` from env,
+project `.env`, or `$DSH_HOME/.env` (saved GUI sign-in is ignored); crewbus
+scrubs env API keys by default, so put the key in project `.env` or pass
+`--allow-env DEEPSEEK_API_KEY`. For linked worktrees, spawn adds
+`--add-dir <git-common-dir>` so staging/commits work. Model selection
+(`deepseek-flash` / `deepseek-v4-pro`) uses a generated `--patch` overlay.
+The bridge has no PostCompact event; run `crewbus-hook compact --from <you>`
+manually after compaction if needed.
 
 One zero-dependency stdio MCP server (`bin/crewbus-mcp.js`, tools
 `dm_send`/`dm_inbox`/`dm_agents`/`dm_register`/`dm_ack`/`dm_gather`/`dm_channel_post`/`dm_channel_tail`) serves every MCP-capable

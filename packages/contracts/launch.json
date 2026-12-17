@@ -19,7 +19,7 @@
     },
     "permissionMapping": {
       "supervised": "no --auto",
-      "autoEdits": "harness middle ground (acceptEdits-class) or supervised + loud note",
+      "autoEdits": "harness middle ground (acceptEdits-class) or supervised + loud note (deepseek: workspace-write + ask + note)",
       "auto": "--auto + sandbox warning",
       "full": "--auto --i-understand-danger + isolate recommended"
     }
