@@ -755,7 +755,8 @@ check("init: deepseek Stop polls deepseek style", dsStopCmd.includes("crewbus-ho
 check("init: deepseek has no PostCompact hook", !dsHookDoc.hooks.PostCompact);
 const dsOverlay = fs.readFileSync(dsOverlayFile, "utf8");
 check("init: deepseek overlay is crewbus-managed insert", dsOverlay.startsWith("# crewbus-managed overlay") && dsOverlay.includes("- insert:"));
-check("init: deepseek overlay hooks bridge row", dsOverlay.includes("@deepseek-ai/dsh-hooks-claude-code") && dsOverlay.includes(`configPath: ${JSON.stringify(dsHooksFile)}`) && dsOverlay.includes(`projectDir: ${JSON.stringify(dsproj.p)}`));
+const dsProjPaths = [...new Set([dsproj.p, fs.realpathSync(dsproj.p)])];
+check("init: deepseek overlay hooks bridge row", dsOverlay.includes("@deepseek-ai/dsh-hooks-claude-code") && dsProjPaths.some((p) => dsOverlay.includes(`configPath: ${JSON.stringify(path.join(p, ".dsh", "crewbus-hooks.json"))}`)) && dsProjPaths.some((p) => dsOverlay.includes(`projectDir: ${JSON.stringify(p)}`)));
 check("init: deepseek overlay MCP row", dsOverlay.includes("@deepseek-ai/dsh-mcp-client") && dsOverlay.includes("serverName: crewbus") && dsOverlay.includes(`- ${JSON.stringify(MCP.replace(/\\/g, "/"))}`) && dsOverlay.includes("failOnStartupError: true") && dsOverlay.includes("enabled: false"));
 check("init: deepseek writes no permission allowlist", !fs.existsSync(path.join(dsproj.p, ".dsh", "settings.json")));
 check("init: deepseek project overlay resolves", deepSeekProjectOverlayPath(dsproj.p, dsRoot) === dsOverlayFile);
