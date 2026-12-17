@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
   pages: write
   id-token: write
@@ -34,6 +35,16 @@ jobs:
           cp index.html documentation.html robots.txt sitemap.xml _site/
           cp -r assets docs blog _site/
           cp install.sh install.ps1 _site/ 2>/dev/null || true
+
+      - name: Remove stale Pages artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=github-pages" \
+            --jq '.artifacts[].id' | while read -r id; do
+              [ -n "$id" ] || continue
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}"
+            done
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

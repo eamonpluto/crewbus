@@ -5087,7 +5087,32 @@ function cmdDoctor(args) {
         try { dsText = fs.readFileSync(dsOverlay, "utf8"); } catch {}
         if (dsText.includes("crewbus-hooks.json") && dsText.includes("@deepseek-ai/dsh-mcp-client")) ok("deepseek overlay .dsh/crewbus.overlay.yml (hooks bridge + crewbus MCP)");
         else no("deepseek overlay .dsh/crewbus.overlay.yml", "run: crewbus init --harness deepseek");
-        warn("deepseek hooks bridge plugin cannot be verified by doctor — ensure it is installed: dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3");
+        const dshTested = "0.3.0-rc.3";
+        const dshHome = process.env.DSH_HOME ? path.resolve(process.env.DSH_HOME) : path.join(os.homedir(), ".dsh");
+        const dshProfile = path.join(dshHome, "profiles", "headless");
+        const dshBridgePkgs = ["@deepseek-ai/dsh-hooks-claude-code", "@deepseek-ai/dsh-hook-protocol"].map((name) => {
+          const pkg = readJsonFile(path.join(dshProfile, "node_modules", ...name.split("/"), "package.json"), null);
+          return { name, version: pkg && typeof pkg.version === "string" ? pkg.version : "" };
+        });
+        const dshBridgeMissing = dshBridgePkgs.filter((x) => !x.version);
+        if (dshBridgeMissing.length === 0) {
+          ok(`deepseek hooks bridge profile packages ${dshBridgePkgs.map((x) => `${x.name}@${x.version}`).join(", ")}`);
+          const drifted = dshBridgePkgs.filter((x) => x.version !== dshTested);
+          if (drifted.length > 0) warn(`deepseek hooks bridge packages differ from tested ${dshTested}: ${drifted.map((x) => `${x.name}@${x.version}`).join(", ")}`);
+        } else {
+          warn(`deepseek hooks bridge missing in profile ${dshProfile}: ${dshBridgeMissing.map((x) => x.name).join(", ")} — install: dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@${dshTested} @deepseek-ai/dsh-hook-protocol@${dshTested}`);
+        }
+        const dshProbe = probeBinary("dsh", ["--version"]);
+        if (dshProbe.found) {
+          const verMatch = String(dshProbe.version || "").match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/);
+          const dshVer = verMatch ? verMatch[0] : String(dshProbe.version || "").trim() || "unknown";
+          if (dshVer === dshTested) info(`deepseek dsh ${dshVer}`);
+          else warn(`deepseek dsh version ${dshVer} is untested (verified against ${dshTested})`);
+        } else if (dshProbe.detail && dshProbe.detail !== "not installed") {
+          warn(`deepseek dsh version probe failed: ${dshProbe.detail}`);
+        } else {
+          warn(`deepseek dsh binary not found on PATH — install: npm i -g @deepseek-ai/dsh@${dshTested}`);
+        }
         info("deepseek: no PostCompact hook in the headless bridge; credentials come from DEEPSEEK_API_KEY in env/.env (crewbus scrubs env API keys by default — use .env or --allow-env DEEPSEEK_API_KEY)");
         break;
       }

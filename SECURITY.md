@@ -34,4 +34,4 @@ will acknowledge within 5 business days.
   hooks before trusting them.
 
 Threat-model contributions (prompt-injection envelopes, tamper-evident
-logs, relay auth) are welcome; see `CONTRIBUTING.md`.
+logs, relay auth) are welcome via issues or pull requests.

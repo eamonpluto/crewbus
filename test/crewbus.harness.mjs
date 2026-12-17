@@ -728,6 +728,21 @@ fs.rmSync(qdet.p, { recursive: true, force: true });
 
 // deepseek init adapter (headless profile: overlay + hooks bridge config)
 const dsproj = mkproj();
+const dsHome = path.join(dsproj.p, "dsh-home");
+dsproj.e.DSH_HOME = dsHome;
+const dsShimDir = path.join(dsproj.p, "dsh-bin");
+fs.mkdirSync(dsShimDir, { recursive: true });
+const writeDshShim = (version) => {
+  if (process.platform === "win32") fs.writeFileSync(path.join(dsShimDir, "dsh.cmd"), `@echo off\r\necho dsh ${version}\r\n`);
+  else {
+    const shim = path.join(dsShimDir, "dsh");
+    fs.writeFileSync(shim, `#!/bin/sh\necho "dsh ${version}"\n`);
+    fs.chmodSync(shim, 0o755);
+  }
+};
+writeDshShim("0.3.0-rc.3");
+const dsPathKey = Object.keys(dsproj.e).find((k) => k.toLowerCase() === "path") || "PATH";
+const dsDocEnv = { ...dsproj.e, [dsPathKey]: `${dsShimDir}${path.delimiter}${dsproj.e[dsPathKey] || ""}` };
 run(["cli", "init", "--harness", "deepseek"], dsproj.e, dsproj.p);
 const dsHooksFile = path.join(dsproj.p, ".dsh", "crewbus-hooks.json");
 const dsOverlayFile = path.join(dsproj.p, ".dsh", "crewbus.overlay.yml");
@@ -749,9 +764,23 @@ const beforeDsOverlay = fs.readFileSync(dsOverlayFile, "utf8");
 run(["cli", "init", "--harness", "deepseek"], dsproj.e, dsproj.p);
 check("init: re-run byte-identical deepseek hooks", fs.readFileSync(dsHooksFile, "utf8") === beforeDsHooks);
 check("init: re-run byte-identical deepseek overlay", fs.readFileSync(dsOverlayFile, "utf8") === beforeDsOverlay);
-const dsDocOut = run(["cli", "doctor"], dsproj.e, dsproj.p);
+const dsDocOut = run(["cli", "doctor"], dsDocEnv, dsproj.p);
 check("doctor: deepseek hooks + overlay ok", dsDocOut.includes("ok    deepseek hooks .dsh/crewbus-hooks.json") && dsDocOut.includes("ok    deepseek overlay .dsh/crewbus.overlay.yml"));
-check("doctor: deepseek bridge plugin warning", dsDocOut.includes("warn  deepseek hooks bridge plugin cannot be verified") && dsDocOut.includes("dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3"));
+check("doctor: deepseek bridge profile missing warning", dsDocOut.includes("warn  deepseek hooks bridge missing in profile") && dsDocOut.includes("dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3"));
+check("doctor: deepseek version ok", dsDocOut.includes("info  deepseek dsh 0.3.0-rc.3"));
+const dsBridgeRoot = path.join(dsHome, "profiles", "headless", "node_modules", "@deepseek-ai");
+for (const pkgName of ["dsh-hooks-claude-code", "dsh-hook-protocol"]) {
+  const pkgDir = path.join(dsBridgeRoot, pkgName);
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(path.join(pkgDir, "package.json"), JSON.stringify({ name: `@deepseek-ai/${pkgName}`, version: "0.3.0-rc.3" }));
+}
+const dsDocBridgeOut = run(["cli", "doctor"], dsDocEnv, dsproj.p);
+check("doctor: deepseek bridge profile packages ok", dsDocBridgeOut.includes("ok    deepseek hooks bridge profile packages @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3, @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3"));
+fs.writeFileSync(path.join(dsBridgeRoot, "dsh-hook-protocol", "package.json"), JSON.stringify({ name: "@deepseek-ai/dsh-hook-protocol", version: "0.3.0-rc.4" }));
+writeDshShim("0.3.0-rc.4");
+const dsDocDriftOut = run(["cli", "doctor"], dsDocEnv, dsproj.p);
+check("doctor: deepseek bridge drift warning", dsDocDriftOut.includes("warn  deepseek hooks bridge packages differ from tested 0.3.0-rc.3: @deepseek-ai/dsh-hook-protocol@0.3.0-rc.4"));
+check("doctor: deepseek version drift warning", dsDocDriftOut.includes("warn  deepseek dsh version 0.3.0-rc.4 is untested (verified against 0.3.0-rc.3)"));
 fs.rmSync(dsproj.p, { recursive: true, force: true });
 
 // auto-detect: .dsh marker -> deepseek

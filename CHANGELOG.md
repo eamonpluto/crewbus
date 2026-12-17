@@ -1,5 +1,14 @@
 # Changelog
 
+## 11.6.1
+
+Maintenance release: DeepSeek doctor verification, release metadata guard, Pages redeploy idempotency, and docs cleanup.
+
+- **Release metadata guard**: Added `test/crewbus.release-meta.mjs` to `npm test`; it fails when the package version or suite count drifts from README, CHANGELOG, documentation, index, or blog JSON-LD metadata. Corrected stale 29-suite claims to 27.
+- **Docs cleanup**: Removed `CONTRIBUTING.md` (legacy multi-agent ownership note) and its active reference in `SECURITY.md`.
+- **Pages redeploy idempotency**: `.github/workflows/pages.yml` now deletes stale `github-pages` artifacts before uploading so re-running a failed deployment does not fail with duplicate `github-pages` artifacts.
+- **DeepSeek doctor verification**: `crewbus doctor` now checks the `headless` profile's installed hooks-bridge packages (`dsh-hooks-claude-code`, `dsh-hook-protocol`) and pinned version, probes `dsh --version`, and warns when the bridge is missing, versions drift from tested `0.3.0-rc.3`, or `dsh` is absent/untested instead of always reporting the bridge unverifiable.
+
 ## 11.6.0
 
 DeepSeek Harness (`dsh`) first-class driver integration.

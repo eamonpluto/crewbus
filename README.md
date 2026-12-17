@@ -1,4 +1,4 @@
-# crewbus v11.6.0 — collaboration layer for AI coding agents
+# crewbus v11.6.1 — collaboration layer for AI coding agents
 
 [![CI](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml/badge.svg)](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/crewbus.svg)](https://www.npmjs.com/package/crewbus)
@@ -85,7 +85,7 @@ env overrides below.)
 Layout: `board.json`, `agents/<name>.json`, `dm/<recipient>/<id>.json`,
 `delivered/<recipient>/<id>.json` (push markers, written by the plugin).
 
-Versions: `package.json` (currently 11.6.0) is the source of truth for the
+Versions: `package.json` (currently 11.6.1) is the source of truth for the
 release version. `board.json`'s `version: 2` is the **board schema version**
 (a different number on purpose — do not "align" them). New to the project?
 Start with `docs/QUICKSTART.md` (5 minutes).
@@ -730,7 +730,7 @@ primaries by weight (`serve --weight`, `crew survey`, `crew dispatch`
 ## Publishing (maintainer)
 
 ```powershell
-npm test          # all 29 suites must pass
+npm test          # all 27 suites must pass
 npm run pack:check
 # publish both registries via GitHub Actions -> "Publish" (workflow_dispatch or a v* tag)
 # local fallback (needs publish credentials):

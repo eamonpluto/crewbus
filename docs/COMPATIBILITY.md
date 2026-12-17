@@ -110,9 +110,11 @@ Behavioral note: `doctor` checks wiring *presence*, not live harness
 behavior — steps it cannot verify (e.g. Codex/grok MCP registration, trust
 grants, harness binaries actually running) print as `info` reminders. For
 DeepSeek, `doctor` verifies `.dsh/crewbus-hooks.json` and
-`.dsh/crewbus.overlay.yml` presence and warns that the experimental hooks
-bridge plugin cannot be verified (it prints the `dsh plugin` install command);
-it also notes the absent PostCompact hook and credential/.env guidance. Where
+`.dsh/crewbus.overlay.yml` presence, checks the `headless` profile's installed
+hooks-bridge packages (`dsh-hooks-claude-code` and `dsh-hook-protocol`) and
+pinned version, probes `dsh --version`, and prints the `dsh plugin` install
+command when the bridge is missing; it also notes the absent PostCompact hook
+and credential/.env guidance. Where
 a harness binary is installed, prefer the behavioral check: invoke
 `<harness> --version` / `--help` and confirm the flags in the row above
 still exist; treat a missing binary as "not installed", not as a failure.
