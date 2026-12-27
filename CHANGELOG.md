@@ -1,5 +1,12 @@
 # Changelog
 
+## 11.7.0
+
+opencode v2 support alongside v1, plus unattended-permission handling for Claude auto workers.
+
+- **opencode v2 adapter**: Version-aware launch/resume and session capture support opencode 2.6.7 alongside 1.19.6. v2 omits the removed `--dir` flag (the child cwd is authoritative), recovers session IDs from `session_v2`, and shares one dual-format plugin/tool with v1: v1 keeps `server`/`promptAsync`/`experimental.session.compacting`, while v2 uses `setup(ctx)`, registers `dm-send` through `ctx.tool.transform`, delivers via `ctx.session.synthetic`, and rehydrates through `ctx.session.hook("compaction")`. Updated contracts, `doctor` output, compatibility/delivery docs, and harness tests.
+- **Claude auto-worker permissions**: `spawn`/`respawn` with `--auto` now set `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` for Claude workers; non-auto Claude launches remove inherited occurrences case-insensitively. Documented in README, compatibility, and isolation docs; added harness regression coverage.
+
 ## 11.6.1
 
 Maintenance release: DeepSeek doctor verification, release metadata guard, Pages redeploy idempotency, and docs cleanup.
