@@ -27,8 +27,8 @@
       "sessionCapture": "preassigned",
       "sessionKeys": ["session_id", "sessionId"],
       "resume": true,
-      "capabilities": { "jsonLog": true, "preassign": true, "preassignFlag": "--session-id", "compactionHook": "verified", "autoModes": ["unattended -p"] },
-      "permissionMap": { "supervised": "default prompts", "autoEdits": "acceptEdits middle ground where supported", "auto": "--auto equivalent unattended", "full": "--auto --i-understand-danger" },
+      "capabilities": { "jsonLog": true, "preassign": true, "preassignFlag": "--session-id", "compactionHook": "verified", "autoModes": ["unattended -p", "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1"] },
+      "permissionMap": { "supervised": "default prompts", "autoEdits": "acceptEdits middle ground where supported", "auto": "unattended -p + --dangerously-skip-permissions + CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1 (env cleared for non-auto)", "full": "--auto --i-understand-danger" },
       "spawnArgs": "-p --output-format json --session-id <uuid> < brief",
       "resumeArgs": "-p --resume <id> (+ CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1); never --session-id with --resume"
     },

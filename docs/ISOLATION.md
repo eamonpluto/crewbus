@@ -18,5 +18,5 @@
     my-worker-image worker-entrypoint
   ```
 - **Egress blocked:** `--network none` disables network egress; agents coordinate solely through the board mount.
-- **--auto and sandboxes:** `--auto` selects fully-unattended execution (no permission prompts). It requires loud confirmation (`--i-understand-danger` or interactive prompt) and prints danger banners if no container/CI environment is detected (`CONTAINER`, `DOCKER`, `CI` unset).
+- **--auto and sandboxes:** `--auto` selects fully-unattended execution (no permission prompts). It requires loud confirmation (`--i-understand-danger` or interactive prompt) and prints danger banners if no container/CI environment is detected (`CONTAINER`, `DOCKER`, `CI` unset). Claude workers also receive `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1`; CrewBus clears that variable for non-auto Claude launches.
 - **--workdir-root:** Enforces that worker cwd cannot escape the designated root boundary.

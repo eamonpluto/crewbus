@@ -27,7 +27,7 @@ if (process.platform === "win32") {
 }
 process.env.PATH = `${shimDir}${path.delimiter}${process.env.PATH || ""}`;
 process.env.OPENCODE_EXE = "";
-import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, opencodeStorageStatus, parseOpencodeMajorVersion, resolveOpencodeMajorVersion, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
+import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, applyClaudePermissionEnv, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, opencodeStorageStatus, parseOpencodeMajorVersion, resolveOpencodeMajorVersion, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
 import { mergeAgentDoc } from "../bin/lib/identity.js";
 import { boardSnapshot } from "../bin/lib/web.js";
 import { ensureBoard } from "../bin/lib/store.js";
@@ -839,6 +839,27 @@ const rtNoF = buildRespawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", 
 check("respawn: missing id boots fresh (no --session)", !rtNoF.args.includes("--session") && !rtNoF.args.join(" ").includes("undefined"));
 const rtWithId = buildRespawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "SID" });
 check("respawn: with id keeps --session", rtWithId.args.includes("--session") && rtWithId.args[rtWithId.args.indexOf("--session") + 1] === "SID");
+
+const claudeAutoEnv = { PATH: "/bin", CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS: "0" };
+applyClaudePermissionEnv(claudeAutoEnv, "claude", true);
+check("claude env: auto sets skip-permissions env", claudeAutoEnv.CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS === "1");
+const claudeAliasEnv = { PATH: "/bin", claude_code_even_more_dangerously_skip_permissions: "1" };
+applyClaudePermissionEnv(claudeAliasEnv, "claude", false);
+check("claude env: non-auto drops inherited skip env (case-insensitive)", !Object.keys(claudeAliasEnv).some((k) => k.toLowerCase() === "claude_code_even_more_dangerously_skip_permissions") && claudeAliasEnv.PATH === "/bin");
+const claudeCanonicalEnv = {};
+applyClaudePermissionEnv(claudeCanonicalEnv, "claude", false);
+check("claude env: non-auto leaves skip env absent", claudeCanonicalEnv.CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS === undefined);
+applyClaudePermissionEnv(claudeCanonicalEnv, "codex", true);
+check("claude env: other harnesses unchanged", Object.keys(claudeCanonicalEnv).length === 0);
+const claudeAliasAutoEnv = { claude_code_even_more_dangerously_skip_permissions: "1" };
+applyClaudePermissionEnv(claudeAliasAutoEnv, "claude", true);
+check("claude env: auto canonicalizes inherited skip env", claudeAliasAutoEnv.CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS === "1" && Object.keys(claudeAliasAutoEnv).length === 1);
+const tClaudeAuto = buildSpawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "p", auto: true });
+const tClaudeSafe = buildSpawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "p", auto: false });
+check("claude env: auto spawn keeps skip flag / non-auto omits it", tClaudeAuto.args.includes("--dangerously-skip-permissions") && !tClaudeSafe.args.includes("--dangerously-skip-permissions"));
+const tClaudeAutoRespawn = buildRespawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "p", sessionId: "SID", auto: true });
+const tClaudeSafeRespawn = buildRespawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "p", sessionId: "SID", auto: false });
+check("claude env: respawn flags follow auto", tClaudeAutoRespawn.args.includes("--dangerously-skip-permissions") && tClaudeAutoRespawn.args.includes("--resume") && !tClaudeSafeRespawn.args.includes("--dangerously-skip-permissions") && tClaudeSafeRespawn.args.includes("--resume"));
 
 // ------------------------------------------------------- init adapters
 const mkproj = () => {

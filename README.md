@@ -445,7 +445,7 @@ counted — `--max-spawn N` overrides it when you have the compute.
 | Harness | Launch | Brief delivery | Unattended permissions |
 |---|---|---|---|
 | opencode (v1 / v2) | `run` | attached via `--file` | `--auto` → `--auto` |
-| claude | `-p` (headless) | piped on stdin | pre-approved `Read,Edit,Write,Bash` (override `--allow-tools`); `--auto` → `--dangerously-skip-permissions` |
+| claude | `-p` (headless) | piped on stdin | pre-approved `Read,Edit,Write,Bash` (override `--allow-tools`); `--auto` → `--dangerously-skip-permissions` + `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` (env cleared otherwise) |
 | codex | `exec` | worker reads brief file | `--sandbox workspace-write -a never --skip-git-repo-check`; `--auto` → `danger-full-access` |
 | grok | headless `--prompt-file` | `--prompt-file` | `--permission-mode auto --max-turns 50`; `--auto` → `--always-approve` |
 | antigravity | `--print` (`agy`, real exe — argv verbatim) | inline positional | `--mode accept-edits`; `--auto` → `--dangerously-skip-permissions` |

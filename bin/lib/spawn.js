@@ -178,6 +178,15 @@ export function scrubChildEnv(baseEnv, opts) { // line 4062
   return { env, scrubbed, kept: false };
 }
 
+const CLAUDE_SKIP_PERMISSIONS_ENV = "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS";
+export function applyClaudePermissionEnv(childEnv, harness, auto) {
+  if (harness !== "claude") return;
+  for (const key of Object.keys(childEnv)) {
+    if (key.toUpperCase() === CLAUDE_SKIP_PERMISSIONS_ENV) delete childEnv[key];
+  }
+  if (auto) childEnv[CLAUDE_SKIP_PERMISSIONS_ENV] = "1";
+}
+
 export function parseAllowEnv(raw) { // line 4078
   if (raw === undefined) return undefined;
   return String(raw).split(",").map((s) => String(s).trim()).filter(Boolean).join(",");
@@ -1301,6 +1310,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
     } catch {}
   const scrub = scrubChildEnv(process.env, spawnOpts);
   const childEnv = { ...scrub.env, CREWBUS_DIR: d.root, CREWBUS_AGENT: to };
+  applyClaudePermissionEnv(childEnv, spawnOpts.harness, spawnOpts.auto);
   const shimDir = ensureBoardCliShim(d);
   if (shimDir) {
     const pKey = Object.keys(childEnv).find((k) => k.toUpperCase() === "PATH") || "PATH";
@@ -1373,6 +1383,7 @@ export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId
   const logPath = path.join(logDir, `${to}-${stamp}.log`);
   const scrub = scrubChildEnv(process.env, spawnOpts);
   const childEnv = { ...scrub.env, CREWBUS_DIR: d.root, CREWBUS_AGENT: to };
+  applyClaudePermissionEnv(childEnv, harness, spawnOpts.auto);
   const shimDir = ensureBoardCliShim(d);
   if (shimDir) {
     const pKey = Object.keys(childEnv).find((k) => k.toUpperCase() === "PATH") || "PATH";
