@@ -27,7 +27,7 @@ if (process.platform === "win32") {
 }
 process.env.PATH = `${shimDir}${path.delimiter}${process.env.PATH || ""}`;
 process.env.OPENCODE_EXE = "";
-import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
+import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, opencodeStorageStatus, parseOpencodeMajorVersion, resolveOpencodeMajorVersion, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
 import { mergeAgentDoc } from "../bin/lib/identity.js";
 import { boardSnapshot } from "../bin/lib/web.js";
 import { ensureBoard } from "../bin/lib/store.js";
@@ -236,8 +236,9 @@ fs.writeFileSync(
   path.join(stubDir, "index.js"),
   "const s = () => ({ describe: () => s(), optional: () => s() });\nexport function tool(def) { return def; }\ntool.schema = { string: s, number: s, boolean: s };\n"
 );
+const toolSrcPath = fileURLToPath(new URL("../opencode/tools/dm-send.js", import.meta.url));
 const toolDest = path.join(toolDir, "dm-send.js");
-fs.copyFileSync(fileURLToPath(new URL("../opencode/tools/dm-send.js", import.meta.url)), toolDest);
+fs.copyFileSync(toolSrcPath, toolDest);
 const toolMod = await import(pathToFileURL(toolDest).href);
 const toolProj = fs.mkdtempSync(path.join(os.tmpdir(), "cb-toolproj-"));
 fs.mkdirSync(path.join(toolProj, ".crewbus", "dm"), { recursive: true });
@@ -300,6 +301,34 @@ const toolGrp = await toolMod.default.execute(
   check("tool: upsert keeps spawn bookkeeping", twDoc.spawnedPid === 4242 && twDoc.spawnedBy === "tlead" && twDoc.briefId === "b-1" && twDoc.spawnedLifetime === "persistent");
   check("tool: upsert keeps role (no silent lead promotion)", twDoc.role === "worker");
   check("tool: upsert refreshes session + lastSeen", twDoc.sessionId === "ses_w" && twDoc.lastSeen !== "2026-01-01T00:00:00.000Z");
+
+// import-safe fallback (opencode v2 ships no @opencode-ai/plugin): load a copy
+// in a temp dir with no node_modules and verify the plain JSON schema export
+const bareDir = fs.mkdtempSync(path.join(os.tmpdir(), "cb-tool-bare-"));
+fs.writeFileSync(path.join(bareDir, "package.json"), JSON.stringify({ type: "module" }));
+fs.copyFileSync(toolSrcPath, path.join(bareDir, "dm-send.js"));
+const bareMod = await import(pathToFileURL(path.join(bareDir, "dm-send.js")).href);
+check("tool v2: import-safe without @opencode-ai/plugin", !!bareMod.default && typeof bareMod.default.execute === "function" && typeof bareMod.default.description === "string");
+check(
+  "tool v2: exports plain JSON inputSchema",
+  !!bareMod.inputSchema &&
+    bareMod.inputSchema.type === "object" &&
+    bareMod.inputSchema.additionalProperties === false &&
+    ["from", "to", "body"].every((k) => bareMod.inputSchema.required.includes(k)) &&
+    !bareMod.inputSchema.required.includes("subject") &&
+    bareMod.inputSchema.properties.from.type === "string" &&
+    typeof bareMod.inputSchema.properties.from.description === "string"
+);
+check(
+  "tool v1 fallback: args keep describe/optional metadata",
+  !!bareMod.default.args &&
+    bareMod.default.args.subject &&
+    bareMod.default.args.subject.isOptional === true &&
+    typeof bareMod.default.args.subject.description === "string" &&
+    bareMod.default.args.body &&
+    bareMod.default.args.body.isOptional !== true
+);
+fs.rmSync(bareDir, { recursive: true, force: true });
 fs.rmSync(toolDir, { recursive: true, force: true });
 fs.rmSync(toolProj, { recursive: true, force: true });
 
@@ -422,6 +451,13 @@ run(["cli", "send", "--from", "alice", "--to", "bob", "--body", "cross one"], xe
 const pushes = [];
 const stubClient = { session: { promptAsync: async (a) => { pushes.push(a); } }, app: { log: async () => true } };
 const watchMod = await import(pathToFileURL(fileURLToPath(new URL("../opencode/plugins/dm-watch.js", import.meta.url))).href);
+check(
+  "plugin: dual default export (id + v1 server + v2 setup)",
+  !!watchMod.default &&
+    watchMod.default.id === "crewbus.dm-watch" &&
+    watchMod.default.server === watchMod.DmWatchPlugin &&
+    typeof watchMod.default.setup === "function"
+);
 // the plugin resolves the board like the live runtime: CREWBUS_DIR env of
 // its own process, else <directory>/.crewbus
 const savedBoardDir = process.env.CREWBUS_DIR;
@@ -438,6 +474,88 @@ await watcher.dispose();
 if (savedBoardDir === undefined) delete process.env.CREWBUS_DIR;
 else process.env.CREWBUS_DIR = savedBoardDir;
 fs.rmSync(xBoard, { recursive: true, force: true });
+
+// opencode v2 plugin setup: registers dm-send via ctx.tool.transform,
+// registers the compaction hook, delivers via ctx.session.synthetic, and
+// returns a disposer that stops polling.
+const v2Root = fs.mkdtempSync(path.join(os.tmpdir(), "cb-v2-"));
+const v2Board = path.join(v2Root, ".crewbus");
+fs.mkdirSync(path.join(v2Board, "dm"), { recursive: true });
+fs.writeFileSync(path.join(v2Board, "board.json"), JSON.stringify({ name: "v2-board", version: 2 }) + "\n");
+const v2env = { ...process.env, CREWBUS_DIR: v2Board };
+delete v2env.CREWBUS_TOKEN;
+delete v2env.CREWBUS_AGENT;
+run(["cli", "register", "--from", "v2peer", "--session", "ses_v2_peer"], v2env);
+run(["cli", "register", "--from", "v2sender"], v2env);
+run(["cli", "send", "--from", "v2sender", "--to", "v2peer", "--body", "v2 synthetic mail"], v2env);
+const v2PeerId = fs.readdirSync(path.join(v2Board, "dm", "v2peer")).filter((f) => f.endsWith(".json"))[0].replace(/\.json$/, "");
+const synthetic = [];
+const addedTools = [];
+let compactionCb = null;
+const v2ctx = {
+  location: { directory: v2Root },
+  session: {
+    synthetic: async (arg) => { synthetic.push(arg); },
+    hook: async (name, cb) => { if (name === "compaction") compactionCb = cb; },
+  },
+  tool: {
+    transform: async (cb) => {
+      cb({
+        list: () => [],
+        get: () => undefined,
+        namespace: () => {},
+        add: (tool) => addedTools.push(tool),
+        update: () => {},
+        remove: () => {},
+      });
+    },
+  },
+};
+const v2dispose = await watchMod.default.setup(v2ctx);
+check(
+  "plugin v2: setup registers dm-send tool",
+  addedTools.length === 1 &&
+    addedTools[0].name === "dm-send" &&
+    !!addedTools[0].input &&
+    addedTools[0].input.type === "object" &&
+    Array.isArray(addedTools[0].input.required) &&
+    addedTools[0].input.required.includes("from") &&
+    typeof addedTools[0].execute === "function"
+);
+check("plugin v2: setup registers compaction hook", typeof compactionCb === "function");
+const v2ToolOut = await addedTools[0].execute({ from: "v2agent", to: "v2other", body: "from v2 tool" }, { sessionID: "ses_v2_tool" });
+check(
+  "plugin v2: registered tool executes",
+  !!v2ToolOut && typeof v2ToolOut.content === "string" && v2ToolOut.content.includes("sent ") && fs.existsSync(path.join(v2Board, "dm", "v2other"))
+);
+const v2AgentDoc = JSON.parse(fs.readFileSync(path.join(v2Board, "agents", "v2agent.json"), "utf8"));
+check("plugin v2: tool captures sessionID", v2AgentDoc.sessionId === "ses_v2_tool");
+let v2pushed = 0;
+for (let i = 0; i < 30 && v2pushed === 0; i++) {
+  v2pushed = synthetic.length;
+  if (!v2pushed) await new Promise((r) => setTimeout(r, 100));
+}
+check(
+  "plugin v2: delivers via ctx.session.synthetic",
+  v2pushed === 1 &&
+    synthetic[0].sessionID === "ses_v2_peer" &&
+    String(synthetic[0].text).includes("v2 synthetic mail") &&
+    fs.existsSync(path.join(v2Board, "delivered", "v2peer", `${v2PeerId}.json`))
+);
+const v2event = { sessionID: "ses_v2_peer", system: [] };
+await compactionCb(v2event);
+check(
+  "plugin v2: compaction hook appends identity card",
+  v2event.system.length === 1 &&
+    v2event.system[0].type === "text" &&
+    String(v2event.system[0].text).includes("You are 'v2peer'") &&
+    String(v2event.system[0].text).includes(v2Board)
+);
+v2dispose();
+run(["cli", "send", "--from", "v2sender", "--to", "v2peer", "--body", "after dispose mail"], v2env);
+await new Promise((r) => setTimeout(r, 1300));
+check("plugin v2: cleanup stops watcher", synthetic.length === 1);
+fs.rmSync(v2Root, { recursive: true, force: true });
 
 // ------------------------------------------------------- per-worker model lists
 check("models: comma list parsed + trimmed", JSON.stringify(parseModelList("a, b ,c")) === JSON.stringify(["a", "b", "c"]));
@@ -595,14 +713,87 @@ fs.appendFileSync(cap5doc.logPath, JSON.stringify({ session_id: "other-id-9" }) 
     new ocSqlite.DatabaseSync(emptyDb).exec("CREATE TABLE other (x TEXT)");
     check("storage: schema drift null (no session table)", probeOpencodeStorage({ name: "probe-1", cwd: "C:\\workspace\\proj-1", spawnedAt: spawnAt, dbPath: emptyDb }) === null);
     check("storage: missing db null", probeOpencodeStorage({ name: "probe-1", cwd: "C:\\workspace\\proj-1", spawnedAt: spawnAt, dbPath: path.join(dbDir, "absent.db") }) === null);
+    const v2dbPath = path.join(dbDir, "opencode-v2.db");
+    const odb2 = new ocSqlite.DatabaseSync(v2dbPath);
+    odb2.exec("CREATE TABLE session_v2 (id TEXT, title TEXT, directory TEXT, time_created INTEGER)");
+    const ins2 = odb2.prepare("INSERT INTO session_v2 (id, title, directory, time_created) VALUES (?, ?, ?, ?)");
+    ins2.run("ses_v2_hit", "crewbus:probe-1", "C:/WorkSpace/Proj-1", hitAt);
+    ins2.run("ses_v2_old", "crewbus:probe-1", "C:/WorkSpace/Proj-1", hitAt - 10 * 60 * 1000);
+    ins2.run("ses_v2_other", "crewbus:probe-else", "C:/WorkSpace/Proj-1", hitAt - 60 * 1000);
+    ins2.run("ses_v2_only_old", "crewbus:probe-old", "C:/WorkSpace/Proj-1", hitAt - 10 * 60 * 1000);
+    check("storage v2: reads session_v2 table", probeOpencodeStorage({ name: "probe-1", cwd: "C:\\workspace\\proj-1", spawnedAt: spawnAt, dbPath: v2dbPath }) === "ses_v2_hit");
+    check("storage v2: out-of-window only null", probeOpencodeStorage({ name: "probe-old", cwd: "C:\\workspace\\proj-1", spawnedAt: spawnAt, dbPath: v2dbPath }) === null);
+    const st2 = opencodeStorageStatus(v2dbPath);
+    check("storage v2: status reports session_v2", st2.status === "ok" && st2.table === "session_v2" && st2.sqliteAvailable === true);
+    odb2.close();
+    const st1 = opencodeStorageStatus(dbPath);
+    check("storage v1: status reports session", st1.status === "ok" && st1.table === "session");
+    check("storage: status drift + no-db", opencodeStorageStatus(emptyDb).status === "drift" && opencodeStorageStatus(path.join(dbDir, "absent.db")).status === "no-db");
     odb.close();
     for (let i = 0; i < 10; i++) {
       try { fs.rmSync(dbDir, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 200)); }
     }
   }
   check("storage: resolveOpencodeExe sane", resolveOpencodeExe() === null || (typeof resolveOpencodeExe() === "string" && fs.existsSync(resolveOpencodeExe())));
+  check("opencode version: parse v1 line", parseOpencodeMajorVersion("1.19.6") === 1 && parseOpencodeMajorVersion("opencode v1.19.6") === 1);
+  check(
+    "opencode version: parse v2 line",
+    parseOpencodeMajorVersion("opencode v2.6.7") === 2 &&
+      parseOpencodeMajorVersion("opencode/2.6.7") === 2 &&
+      parseOpencodeMajorVersion("v2.6.7") === 2
+  );
+  check("opencode version: unknown null", parseOpencodeMajorVersion("garbage") === null && parseOpencodeMajorVersion("") === null);
   const tGO = buildSpawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
   check("spawn: opencode direct exe when resolvable", resolveOpencodeExe() ? (tGO.shell === false && tGO.exe === resolveOpencodeExe()) : (tGO.shell === true && tGO.exe === "opencode"));
+  if (process.platform !== "win32") {
+    const verDir = fs.mkdtempSync(path.join(os.tmpdir(), "cb-ocver-"));
+    const mkOcVer = (name, line) => {
+      const p = path.join(verDir, name);
+      fs.writeFileSync(p, `#!/bin/sh\necho "${line}"\n`);
+      fs.chmodSync(p, 0o755);
+      return p;
+    };
+    const ocV1 = mkOcVer("oc-v1", "opencode v1.19.6");
+    const ocV2 = mkOcVer("oc-v2", "opencode v2.6.7");
+    const ocBad = mkOcVer("oc-bad", "not a version");
+    const savedOcExe = process.env.OPENCODE_EXE;
+    try {
+      process.env.OPENCODE_EXE = ocV2;
+      check("opencode version: resolves v2 shim", resolveOpencodeMajorVersion() === 2);
+      const tV2 = buildSpawnTarget({ harness: "opencode", cwd: "/tmp/oc-v2-cwd", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+      check(
+        "spawn: opencode v2 omits --dir (cwd is authoritative)",
+        tV2.shell === false && tV2.exe === ocV2 && !tV2.args.includes("--dir") && tV2.args.includes("--file") && tV2.args.includes("--format")
+      );
+      const rtV2 = buildRespawnTarget({ harness: "opencode", cwd: "/tmp/oc-v2-cwd", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "ses_v2" });
+      check(
+        "respawn: opencode v2 omits --dir and keeps --session",
+        !rtV2.args.includes("--dir") && rtV2.args.includes("--session") && rtV2.args[rtV2.args.indexOf("--session") + 1] === "ses_v2"
+      );
+      process.env.OPENCODE_EXE = ocV1;
+      check("opencode version: resolves v1 shim", resolveOpencodeMajorVersion() === 1);
+      const tV1 = buildSpawnTarget({ harness: "opencode", cwd: "/tmp/oc-v1-cwd", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+      check(
+        "spawn: opencode v1 keeps --dir",
+        tV1.args.includes("--dir") && tV1.args[tV1.args.indexOf("--dir") + 1] === "/tmp/oc-v1-cwd"
+      );
+      const rtV1 = buildRespawnTarget({ harness: "opencode", cwd: "/tmp/oc-v1-cwd", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "ses_v1" });
+      check(
+        "respawn: opencode v1 keeps --dir and --session",
+        rtV1.args.includes("--dir") && rtV1.args[rtV1.args.indexOf("--dir") + 1] === "/tmp/oc-v1-cwd" && rtV1.args.includes("--session")
+      );
+      process.env.OPENCODE_EXE = ocBad;
+      check("opencode version: unparsable shim null", resolveOpencodeMajorVersion() === null);
+      const tBad = buildSpawnTarget({ harness: "opencode", cwd: "/tmp/oc-bad-cwd", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+      check(
+        "spawn: unknown opencode version keeps --dir (safe default)",
+        tBad.args.includes("--dir") && tBad.args[tBad.args.indexOf("--dir") + 1] === "/tmp/oc-bad-cwd"
+      );
+    } finally {
+      process.env.OPENCODE_EXE = savedOcExe;
+      fs.rmSync(verDir, { recursive: true, force: true });
+    }
+  }
 // the detached boot child can hold its log file briefly on Windows — retry
 for (let i = 0; i < 10; i++) {
   try {

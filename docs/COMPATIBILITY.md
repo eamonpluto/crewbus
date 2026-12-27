@@ -12,7 +12,7 @@ APIs — so rows below stay valid longer.
 
 | Adapter | Hooks surface | MCP surface | CLI flags used by `spawn` | Last verified |
 |---|---|---|---|---|
-| opencode 1.19.6 | plugin `client.session.promptAsync` (~1s poll) + `experimental.session.compacting` | `dm-send` tool | `run` + brief via `--file`; `--auto` = auto-approve non-denied permissions (dangerous) | 2026-12-16; live CLI 1.19.6, plugin trigger names + permission config schema re-checked |
+| opencode 1.19.6 / 2.6.7 | v1: plugin `client.session.promptAsync` (~1s poll) + `experimental.session.compacting`; v2: plugin `ctx.session.synthetic` (~1s poll) + `ctx.session.hook("compaction")` | `dm-send` tool (v1 `.opencode/tools/` auto-load; v2 plugin registers it via `ctx.tool.transform`) | `run` + brief via `--file`; v1 adds `--dir <cwd>`, v2 omits it (child cwd is authoritative); `--auto` = auto-approve non-denied permissions (dangerous) | 2026-12-16 live CLI 1.19.6 (v1); 2026-12-27 live CLI 2.6.7 (v2 tool registration/execution, synthetic delivery, resume, `session_v2` storage, permission config) |
 | claude (Claude Code 2.1.348) | SessionStart + Stop (`{"decision":"block","reason":"…"}`) + PostToolUse/SessionStart `asyncRewake` waiters (`crewbus-hook wait`, exit 2 wakes idle/mid-turn sessions) | stdio MCP (`dm_send`/`dm_inbox`/…) + marketplace-ready bundle in `claude-plugin/` | `-p` (headless), brief on stdin, `--session-id <uuid>` pre-assign, `--allowedTools` includes `mcp__crewbus__*`, `--max-turns <n>` (hidden from `--help`; parser accepts); `--auto` = `--dangerously-skip-permissions` | 2026-12-16 (live Claude Code CLI 2.1.348; hook/compaction event names + flag parser re-checked) |
 | codex (Codex CLI 0.178.0) | SessionStart + Stop, `{"decision":"block","reason":"…"}` | Dynamic ephemeral MCP mounted via `-c mcp_servers.crewbus.*` at spawn time, or user TOML config | `exec --json --sandbox <mode> -c approval_policy="never" --dangerously-bypass-hook-trust --skip-git-repo-check -C <cwd>`; `--auto` adds `--dangerously-bypass-approvals-and-sandbox`; brief via stdin + positional; resolved real exe runs `shell:false` | 2026-12-16 (live CLI 0.178.0; `exec --help`, `mcp list`, direct-exe spawn, and config injection re-checked) |
 | antigravity (`agy` 1.5.32) | Stop + PreInvocation flat handler arrays, `{"decision":"continue","reason"}` / `injectSteps` with nested `{"systemMessage":{"systemMessage":"…"}}` | `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`) | `--print` (`-p`), brief inline; default `--mode accept-edits`; `--auto` = `--dangerously-skip-permissions` (native approval requests can still surface) | 2026-12-16 (live CLI 1.5.32; hooks schema, config paths, and flat-array doctor checks re-checked) |
@@ -43,6 +43,19 @@ plugin must be installed once per profile. The bridge has no compaction event;
 sign-in is ignored); crewbus scrubs env API keys from workers by default, so
 use project `.env` or pass `--allow-env DEEPSEEK_API_KEY`.
 
+2026-12-27 scope (opencode v2): verified against live opencode 2.6.7. `run`
+removed `--dir`, so crewbus passes the child cwd via spawn for v2 and keeps
+`--dir` for v1 (unknown/undetected versions keep the v1 flag as the safe
+default). The dual `.opencode` plugin loads via v2 `setup(ctx)` (stripping the
+v1 `server` key), registers the dynamically imported `dm-send` tool through
+`ctx.tool.transform`, registers the `compaction` session hook, delivers via
+`ctx.session.synthetic`, and returns a disposer that clears its poll timer.
+`run --session <id>` after the positional message resumes the same session.
+The SQLite session table is `session_v2` with the same
+`id/title/directory/time_created` columns; the legacy `permission` object in
+`opencode.json` is still accepted and normalized to the v2 `permissions`
+array by `opencode debug config`.
+
 M6 re-check scope (2026-10-07): the `CLI flags used by spawn` column above was
 re-verified against `buildSpawnTarget()` in `bin/lib/spawn.js` (line refs per
 row). The Hooks and MCP columns were NOT re-probed then (no live vendor binaries /
@@ -55,7 +68,10 @@ can recover the harness session id into `worker-sessions/<name>.json`.
 Status per harness (re-check the "no" rows when vendors change flags):
 
 - opencode: yes (`run --format json` event stream, id arrives early; no
-  pre-set flag exists, so a kill before first output still loses it).
+  pre-set flag exists, so a kill before first output falls back to opencode's
+  SQLite session DB — v1 table `session`, v2 table `session_v2` — matching
+  `title = crewbus:<name>`, normalized cwd, and the spawn window via
+  `node:sqlite`).
 - claude: yes, pre-assigned (`--session-id <uuid>` minted at boot, plus
   `-p --output-format json` corroboration; note `-p` sessions need the
   explicit id — `--continue` skips them).
@@ -79,7 +95,9 @@ unsupported for those two and never fake continuity. Flags below mirror
 `buildRespawnTarget()` in `bin/lib/spawn.js` and the `LAUNCH_DRIVER_FALLBACK`
 table in `bin/lib/launch.js`.
 
-- opencode: `run --session <id>` (+ `--file`, `--format json` as at spawn).
+- opencode: `run --session <id>` (+ `--file`, `--format json` as at spawn;
+  v1 also adds `--dir <cwd>`, v2 omits `--dir` because the child cwd is
+  authoritative; v2 accepts `--session` after the positional message).
 - claude: `-p --resume <id>` (never `--session-id` alongside — resume
   rejects the combination); `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1` is set
   on respawn so a killed turn continues.
@@ -190,12 +208,13 @@ next step; spawned workers also get their brief promptPath read
 best-effort from `worker-sessions/<agent>.json`). It never fails on missing
 files — it prints what is known — so it is safe to wire as a
 post-compaction hook anywhere. The opencode watcher pushes the same card
-automatically via `experimental.session.compacting`.
+automatically via v1 `experimental.session.compacting` or v2
+`ctx.session.hook("compaction")`.
 
 | Harness | Rehydration surface | Last verified |
 |---|---|---|
 | claude (Claude Code) | `SessionStart` hook with `"matcher": "compact"` (re-inject after every compaction), and/or `PreCompact` (before; can block compaction) / `PostCompact` (after) | 2026-12-16 (live CLI 2.1.348; `PreCompact`/`PostCompact`/`asyncRewake` names confirmed; vendor docs citation from 2026-10-05 stands) |
-| opencode | plugin `experimental.session.compacting` handler (`input: { sessionID }`, push lines into `output.context`); name is experimental and may change | 2026-12-16 (live CLI 1.19.6; binary still triggers `experimental.session.compacting`; plugin source re-checked) |
+| opencode | v1: plugin `experimental.session.compacting` handler (`input: { sessionID }`, push lines into `output.context`); v2: plugin `ctx.session.hook("compaction", cb)` (`event: { sessionID, system: SystemPart[] }`, append a `{ type: "text", text }` system part) | 2026-12-16 live CLI 1.19.6 (v1); 2026-12-27 live CLI 2.6.7 (v2 plugin setup registered the compaction hook; callback shape verified against v2 schema + unit harness) |
 | codex (Codex CLI) | `PreCompact` / `PostCompact` in hooks config, matcher on `trigger` = `manual`/`auto` (plain stdout ignored; JSON common-output fields) | 2026-10-05 (vendor docs: developers.openai.com/codex/hooks, codex-rs hooks source); binary version re-checked 2026-12-16 (0.178.0) |
 | cursor (`cursor-agent`) | `preCompact` (lowercase c) in `.cursor/hooks.json` — observational only (`user_message` output; cannot block or follow up). Claude-format `PreCompact` also maps via third-party hooks | 2026-10-05 (vendor docs: cursor.com/docs/hooks, third-party-hooks) |
 | grok-build (`grok`) | `PostCompact` in `.grok/hooks/crewbus.json` (`crewbus-hook compact` rehydration, same invocation shape as claude/codex; project hooks need folder trust — `/hooks-trust` or launch with `--trust`). Fallback for older grok builds: run `crewbus-hook compact --from <you>` as the first post-compaction step, or surface it via the `monitor` stream | 2026-10-07 (vendor docs: docs.x.ai/build/features/hooks — `PreCompact`/`PostCompact` lifecycle events, hook JSON in `~/.grok/hooks/*.json` or `<project>/.grok/hooks/*.json`, event JSON on stdin (`hookEventName`, `sessionId`, `cwd`, `workspaceRoot`) + `GROK_*` env vars, `type` `command`/`http`, project hooks require trust); binary version re-checked 2026-12-16 (1.0.112) |
@@ -215,7 +234,7 @@ or unrelated commands/tools.
 | Harness | Allowlist surface | What `init` writes | Deliberately NOT widened | Status |
 |---|---|---|---|---|
 | claude (Claude Code) | `.claude/settings.json` `permissions.allow` | `mcp__crewbus__*`, `Bash(node *crewbus* *)`, `Bash(crewbus* *)`, `Read(./.crewbus/**)` | everything else (edits, network, other Bash/Read) | verified 2026-10-05 (vendor docs: code.claude.com permissions) |
-| opencode 1.19.x (v1 line) | `opencode.json` project `permission` object | `dm-send: allow`, `bash: {"*crewbus*": allow}`, `read: {"**/.crewbus/**": allow}` (absent keys/patterns only; shorthand strings left alone) | `edit`, `write`, other tools; v2 `permissions` array format not written | verified 2026-12-16 (live 1.19.6 `opencode debug config` accepts v1 shape; vendor docs: opencode.ai permissions) |
+| opencode 1.19.x (v1) / 2.6.7 (v2) | `opencode.json` project `permission` object | `dm-send: allow`, `bash: {"*crewbus*": allow}`, `read: {"**/.crewbus/**": allow}` (absent keys/patterns only; shorthand strings left alone) | `edit`, `write`, other tools; v2 `permissions` array format not written directly (v2 accepts and normalizes the legacy `permission` object) | verified 2026-12-16 (live 1.19.6 `opencode debug config` accepts v1 shape) and 2026-12-27 (live 2.6.7 `opencode debug config` accepts + normalizes the same object; vendor docs: opencode.ai permissions) |
 | cursor (`cursor-agent`) | `.cursor/permissions.json` | `mcpAllowlist: ["crewbus:*"]`, `terminalAllowlist: ["node:*crewbus*", "crewbus"]` | `autoRun` classifier, in-app terminal allowlist beyond bus commands | verified 2026-10-05 (vendor docs: cursor.com permissions reference) |
 | qwen (Qwen Code) | `.qwen/settings.json` `permissions.allow` | `mcp__crewbus__*`, `Bash(node *crewbus* *)`, `Bash(crewbus* *)`, `Read(./.crewbus/**)` | everything else (edits, network, other Bash/Read) | verified 2026-10-25 (vendor docs: configuration/settings.md) |
 | codex (Codex CLI) | none (project-local) — skipped | nothing (code comment in `applyHarness`) | `approval_policy`, `mcp_servers.*.approval_mode` (TOML user config; project `.codex/config.toml` needs folder trust first). Note: `spawn` injects `-c approval_policy="never"`, `--dangerously-bypass-hook-trust`, and dynamic ephemeral MCP configuration via `-c mcp_servers.crewbus.*` at runtime (resolved real exe runs `shell:false`; `-c` is marked deprecated in 0.178.0 help but still required) | verified 2026-12-16 against live Codex CLI 0.178.0 (flags + MCP list re-checked) |

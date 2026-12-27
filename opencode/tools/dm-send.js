@@ -22,14 +22,46 @@
 //   5. returns "sent <id> -> <to> [board <path>]" for the calling agent.
 //
 // Delivery ("inserted into context") is done by ../plugins/dm-watch.js, which
-// polls dm/ and injects via client.session.promptAsync. This tool never blocks
-// waiting for a reply — fire and forget, like Slack.
+// polls dm/ and injects via client.session.promptAsync (v1) or
+// ctx.session.synthetic (v2). This tool never blocks waiting for a reply —
+// fire and forget, like Slack.
+//
+// Dual-format load: opencode v1 auto-loads `.opencode/tools/dm-send.js` and
+// expects the default `{ description, args, execute }` tool export (args are
+// Zod schemas from @opencode-ai/plugin). opencode v2 removed tools/
+// auto-discovery and does not ship @opencode-ai/plugin; dm-watch.js imports
+// this module and registers it via ctx.tool.transform using the plain JSON
+// `inputSchema` exported below. The optional import keeps this file loadable
+// in both runtimes.
 
-import { tool } from "@opencode-ai/plugin";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
+
+let pluginTool = (def) => def;
+let pluginSchema = null;
+try {
+  const mod = await import("@opencode-ai/plugin");
+  if (mod && typeof mod.tool === "function") {
+    pluginTool = mod.tool;
+    pluginSchema = mod.tool.schema || null;
+  }
+} catch {}
+
+function argSchema(type) {
+  if (pluginSchema && typeof pluginSchema[type] === "function") return pluginSchema[type]();
+  const node = { type };
+  node.describe = (description) => {
+    node.description = description;
+    return node;
+  };
+  node.optional = () => {
+    node.isOptional = true;
+    return node;
+  };
+  return node;
+}
 
 function findBoardUpward(start) {
   let dir = path.resolve(start);
@@ -299,23 +331,42 @@ function newId(prefix) {
   return `${prefix}-${stamp}-${crypto.randomBytes(4).toString("hex")}`;
 }
 
-export default tool({
+const DM_SEND_ARGS = {
+  from: { type: "string", description: "Your stable agent name, e.g. alice. Keep it constant for the session." },
+  to: { type: "string", description: "Recipient agent name, e.g. bob — comma list for broadcast up to 10000: alice,bob,carol — or @all for everyone. They receive it on inbox/listen even before registering." },
+  to_group: { type: "string", optional: true, description: "Named group(s) to fan out to, e.g. eng-team (CLI: group create eng-team --add a,b,c). Merged with to." },
+  token: { type: "string", optional: true, description: "Your agent token from the first send (or CREWBUS_TOKEN env). First send as a new name mints its token." },
+  body: { type: "string", description: "Message text, 1..8000 chars." },
+  subject: { type: "string", optional: true, description: "Optional mission line, e.g. 'brief: borderless cards'. Shown above the body." },
+  replyTo: { type: "string", optional: true, description: "Optional message id you are answering (threads the reply)." },
+  artifact: { type: "string", optional: true, description: "Optional checkable artifact reference (path or URL, max 500 chars). Stored on the message, shown by inbox/gather/thread." },
+  priority: { type: "string", optional: true, description: "Optional urgency flag: high or normal (default normal). Readers filter with inbox --priority / dm_inbox priority." },
+  checkpoint: { type: "boolean", optional: true, description: "Mark as a progress checkpoint on a thread (labeled in transcripts, skipped by unacked triage — never needs ack)." },
+  also_channel: { type: "boolean", optional: true, description: "With to_group: also append the brief to each group's channel (grp-<group>), stamped with the DM batch id so gather picks it up." },
+  board: { type: "string", optional: true, description: "Optional absolute board path, e.g. C:/proj/.crewbus. Overrides CREWBUS_DIR and auto-detection." },
+};
+
+const dmSendArgs = Object.fromEntries(
+  Object.entries(DM_SEND_ARGS).map(([name, def]) => {
+    let schema = argSchema(def.type);
+    if (def.optional) schema = schema.optional();
+    return [name, schema.describe(def.description)];
+  })
+);
+
+export const inputSchema = {
+  type: "object",
+  properties: Object.fromEntries(
+    Object.entries(DM_SEND_ARGS).map(([name, def]) => [name, { type: def.type, description: def.description }])
+  ),
+  required: Object.entries(DM_SEND_ARGS).filter(([, def]) => !def.optional).map(([name]) => name),
+  additionalProperties: false,
+};
+
+const dmSendTool = {
   description:
     "Send a direct message to another AI agent via crewbus. Use whenever you want to coordinate, share a finding, or ask a peer. Fire-and-forget like Slack — the peer's session gets it injected into context. `to` accepts a comma list (broadcast: one copy each, shared batch id, up to 10000; fan-outs over 20 use one broadcast file) or @all for everyone. Args: from (your stable agent name), to (peer's agent name), body (message text), subject (optional mission line), replyTo (optional msg id you are answering), board (optional absolute board path when your session runs outside the project).",
-  args: {
-    from: tool.schema.string().describe("Your stable agent name, e.g. alice. Keep it constant for the session."),
-    to: tool.schema.string().describe("Recipient agent name, e.g. bob — comma list for broadcast up to 10000: alice,bob,carol — or @all for everyone. They receive it on inbox/listen even before registering."),
-    to_group: tool.schema.string().optional().describe("Named group(s) to fan out to, e.g. eng-team (CLI: group create eng-team --add a,b,c). Merged with to."),
-    token: tool.schema.string().optional().describe("Your agent token from the first send (or CREWBUS_TOKEN env). First send as a new name mints its token."),
-    body: tool.schema.string().describe("Message text, 1..8000 chars."),
-    subject: tool.schema.string().optional().describe("Optional mission line, e.g. 'brief: borderless cards'. Shown above the body."),
-    replyTo: tool.schema.string().optional().describe("Optional message id you are answering (threads the reply)."),
-    artifact: tool.schema.string().optional().describe("Optional checkable artifact reference (path or URL, max 500 chars). Stored on the message, shown by inbox/gather/thread."),
-    priority: tool.schema.string().optional().describe("Optional urgency flag: high or normal (default normal). Readers filter with inbox --priority / dm_inbox priority."),
-    checkpoint: tool.schema.boolean().optional().describe("Mark as a progress checkpoint on a thread (labeled in transcripts, skipped by unacked triage — never needs ack)."),
-    also_channel: tool.schema.boolean().optional().describe("With to_group: also append the brief to each group's channel (grp-<group>), stamped with the DM batch id so gather picks it up."),
-    board: tool.schema.string().optional().describe("Optional absolute board path, e.g. C:/proj/.crewbus. Overrides CREWBUS_DIR and auto-detection."),
-  },
+  args: dmSendArgs,
   async execute(args, context) {
     const from = clean(args.from, "from");
     const boardArgEarly = args.board === undefined || args.board === null || String(args.board).trim() === "" ? undefined : String(args.board);
@@ -451,4 +502,6 @@ export default tool({
     if (sent.length > 10) return `sent ${sent.length} messages [board ${root}] batch ${batch}: ${sent.slice(0, 10).join(", ")} + ${sent.length - 10} more${chanNote}${tokenHint}`;
     return `sent ${sent.length} messages [board ${root}] batch ${batch}: ${sent.join(", ")}${chanNote}${tokenHint}`;
   },
-});
+};
+
+export default pluginTool(dmSendTool);

@@ -408,6 +408,38 @@ export function resolveOpencodeExe() {
   return _opencodeExe;
 }
 
+// opencode v2 removed `run --dir` (the child process cwd is authoritative);
+// v1 still accepts `--dir <cwd>`. Detect the major version once per binary
+// with a short timeout so a shim/unresponsive binary never stalls spawn;
+// unresolved or unknown versions keep the v1 flag (safe default).
+const _opencodeMajorCache = new Map();
+export function parseOpencodeMajorVersion(out) {
+  const s = String(out || "");
+  const named = s.match(/\bopencode(?:\s+v)?[\s/]*(\d+)\.\d+(?:\.\d+)?/i);
+  if (named) return Number(named[1]);
+  const generic = s.match(/\bv?(\d+)\.\d+\.\d+\b/i);
+  return generic ? Number(generic[1]) : null;
+}
+export function resolveOpencodeMajorVersion(exe) {
+  const bin = exe === undefined ? resolveOpencodeExe() : exe;
+  if (!bin) return null;
+  if (_opencodeMajorCache.has(bin)) return _opencodeMajorCache.get(bin);
+  let out = "";
+  try {
+    out = execFileSync(bin, ["--version"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 3000,
+      windowsHide: true,
+    });
+  } catch (e) {
+    out = String((e && (e.stdout || e.stderr)) || "");
+  }
+  const major = parseOpencodeMajorVersion(out);
+  _opencodeMajorCache.set(bin, major);
+  return major;
+}
+
 const _harnessExeCache = {};
 export function resolveHarnessExe(harness) {
   const envKey = `${harness.toUpperCase().replace(/[^A-Z0-9]/g, "_")}_EXE`;
@@ -556,7 +588,11 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
   const quoteFree = (s) => String(s).replace(/"/g, "'");
   if (harness === "opencode") {
     const shortMsg = `you are '${name}': read the attached brief and follow it`;
-    const oargs = ["run", "--file", promptPath, "--title", `crewbus:${name}`, "--dir", cwd];
+    const oargs = ["run", "--file", promptPath, "--title", `crewbus:${name}`];
+    // opencode v2 removed `run --dir` (launchWorkerProcess passes cwd to
+    // spawn); v1 still needs it. Unknown version keeps the v1 flag.
+    const ocMajor = resolveOpencodeMajorVersion();
+    if (ocMajor === null || ocMajor < 2) oargs.push("--dir", cwd);
     if (model) oargs.push("-m", model);
     if (auto) oargs.push("--auto");
     // --format json keeps the log machine-readable so the harness session id
@@ -834,8 +870,10 @@ export function extractHarnessSessionId(harness, text) { // respawn slice 1
 // (WAL) the moment a run starts — on every platform at
 // `%USERPROFILE%\.local\share\opencode\opencode.db` — with the exact spawn
 // marker `--title crewbus:<name>` (buildSpawnTarget) and the worker cwd in
-// `directory` (forward slashes). node:sqlite ships with Node >= 22 (repo floor
-// is 18): every failure below degrades SILENTLY to log-scan-only.
+// `directory` (forward slashes). v1 stores sessions in the `session` table;
+// v2 migrated it to `session_v2` (same id/title/directory/time_created
+// columns). node:sqlite ships with Node >= 22 (repo floor is 18): every
+// failure below degrades SILENTLY to log-scan-only.
 let _sqliteModule = undefined; // undefined = not probed; object or null after
 function opencodeSqliteModule() {
   if (_sqliteModule !== undefined) return _sqliteModule;
@@ -864,6 +902,21 @@ function normalizeWorkspaceDir(dir) {
   return String(dir || "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
+// Session tables in both opencode lines: v1 `session`, v2 `session_v2`
+// (migration renames the table in place). Only accept tables with the four
+// columns the capture query needs, so schema drift still reports honestly.
+const OPENCODE_SESSION_TABLES = ["session", "session_v2"];
+function opencodeSessionTables(db) {
+  const out = [];
+  for (const table of OPENCODE_SESSION_TABLES) {
+    try {
+      const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c && c.name);
+      if (["id", "title", "directory", "time_created"].every((c) => cols.includes(c))) out.push(table);
+    } catch {}
+  }
+  return out;
+}
+
 // Best-effort opencode.db probe: { name, cwd, spawnedAt, dbPath? } -> id|null.
 // Read-only (the WAL DB is opened readOnly whenever the Node build supports
 // it); every failure returns null so the caller just stays log-scan-only. The
@@ -890,25 +943,35 @@ export function probeOpencodeStorage({ name, cwd, spawnedAt, dbPath } = {}) {
     }
     // Directory is filtered in JS, not SQL: sqlite `=` is case-sensitive and
     // the row spelling may disagree in case with the recorded cwd.
-    let rows = [];
-    try {
-      rows = db.prepare("SELECT id, time_created, directory FROM session WHERE title = ? ORDER BY time_created DESC").all(`crewbus:${clean}`);
-    } catch {
-      // schema drift (doctor guards this with PRAGMA table_info(session))
+    const tables = opencodeSessionTables(db);
+    if (tables.length === 0) {
+      // schema drift (doctor guards this with PRAGMA table_info(session*))
       try { db.close(); } catch {}
       return null;
+    }
+    const rows = [];
+    for (const table of tables) {
+      try {
+        for (const row of db.prepare(`SELECT id, time_created, directory FROM ${table} WHERE title = ? ORDER BY time_created DESC`).all(`crewbus:${clean}`)) {
+          rows.push(row);
+        }
+      } catch {}
     }
     try { db.close(); } catch {}
     const want = normalizeWorkspaceDir(cwd);
     const floor = birth - 5 * 60 * 1000;
+    let best = null;
+    let bestAt = -Infinity;
     for (const row of rows) {
       if (!row || typeof row.id !== "string" || !row.id.trim()) continue;
       if (normalizeWorkspaceDir(row.directory) !== want) continue;
       const t = typeof row.time_created === "bigint" ? Number(row.time_created) : row.time_created;
       const at = typeof t === "number" ? (t > 1e12 ? t : t * 1000) : Date.parse(String(t));
-      if (Number.isNaN(at) || at < floor) continue;
-      return row.id.trim().slice(0, 200);
+      if (Number.isNaN(at) || at < floor || at <= bestAt) continue;
+      bestAt = at;
+      best = row.id.trim().slice(0, 200);
     }
+    if (best) return best;
   } catch {}
   return null;
 }
@@ -924,9 +987,10 @@ export function opencodeStorageStatus(dbPath) {
   try {
     const db = new mod.DatabaseSync(p, { readOnly: true });
     try {
-      const cols = db.prepare("PRAGMA table_info(session)").all().map((c) => c && c.name);
-      const ok = cols.includes("id") && cols.includes("title") && cols.includes("directory") && cols.includes("time_created");
-      return { status: ok ? "ok" : "drift", dbPath: p, sqliteAvailable: true };
+      const tables = opencodeSessionTables(db);
+      if (tables.length === 0) return { status: "drift", dbPath: p, sqliteAvailable: true };
+      const table = tables.includes("session_v2") ? "session_v2" : tables[0];
+      return { status: "ok", dbPath: p, sqliteAvailable: true, table };
     } finally {
       try { db.close(); } catch {}
     }

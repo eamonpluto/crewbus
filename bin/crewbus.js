@@ -22,7 +22,8 @@
   * No task objects, no holds, no verify gates, no cooldowns (delivery still
   * uses atomic fire-once claims under the hood). Send whenever
  * you want. Delivery is files; "inserted into context" is done by the opencode
- * plugin (opencode/plugins/dm-watch.js) via client.session.promptAsync, by
+ * plugin (opencode/plugins/dm-watch.js) via client.session.promptAsync (v1)
+ * or ctx.session.synthetic (v2) + the compaction hook, by
  * the Claude Code Stop hook + asyncRewake background waiters
  * (`crewbus-hook wait`), or by polling `inbox` / blocking `listen` on
  * other harnesses.
@@ -221,14 +222,46 @@ const OPENCODE_TOOL_DM_SEND = `// .opencode/tools/dm-send.js — primitive DM to
 //   5. returns "sent <id> -> <to> [board <path>]" for the calling agent.
 //
 // Delivery ("inserted into context") is done by ../plugins/dm-watch.js, which
-// polls dm/ and injects via client.session.promptAsync. This tool never blocks
-// waiting for a reply — fire and forget, like Slack.
+// polls dm/ and injects via client.session.promptAsync (v1) or
+// ctx.session.synthetic (v2). This tool never blocks waiting for a reply —
+// fire and forget, like Slack.
+//
+// Dual-format load: opencode v1 auto-loads \`.opencode/tools/dm-send.js\` and
+// expects the default \`{ description, args, execute }\` tool export (args are
+// Zod schemas from @opencode-ai/plugin). opencode v2 removed tools/
+// auto-discovery and does not ship @opencode-ai/plugin; dm-watch.js imports
+// this module and registers it via ctx.tool.transform using the plain JSON
+// \`inputSchema\` exported below. The optional import keeps this file loadable
+// in both runtimes.
 
-import { tool } from "@opencode-ai/plugin";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
+
+let pluginTool = (def) => def;
+let pluginSchema = null;
+try {
+  const mod = await import("@opencode-ai/plugin");
+  if (mod && typeof mod.tool === "function") {
+    pluginTool = mod.tool;
+    pluginSchema = mod.tool.schema || null;
+  }
+} catch {}
+
+function argSchema(type) {
+  if (pluginSchema && typeof pluginSchema[type] === "function") return pluginSchema[type]();
+  const node = { type };
+  node.describe = (description) => {
+    node.description = description;
+    return node;
+  };
+  node.optional = () => {
+    node.isOptional = true;
+    return node;
+  };
+  return node;
+}
 
 function findBoardUpward(start) {
   let dir = path.resolve(start);
@@ -498,23 +531,42 @@ function newId(prefix) {
   return \`\${prefix}-\${stamp}-\${crypto.randomBytes(4).toString("hex")}\`;
 }
 
-export default tool({
+const DM_SEND_ARGS = {
+  from: { type: "string", description: "Your stable agent name, e.g. alice. Keep it constant for the session." },
+  to: { type: "string", description: "Recipient agent name, e.g. bob — comma list for broadcast up to 10000: alice,bob,carol — or @all for everyone. They receive it on inbox/listen even before registering." },
+  to_group: { type: "string", optional: true, description: "Named group(s) to fan out to, e.g. eng-team (CLI: group create eng-team --add a,b,c). Merged with to." },
+  token: { type: "string", optional: true, description: "Your agent token from the first send (or CREWBUS_TOKEN env). First send as a new name mints its token." },
+  body: { type: "string", description: "Message text, 1..8000 chars." },
+  subject: { type: "string", optional: true, description: "Optional mission line, e.g. 'brief: borderless cards'. Shown above the body." },
+  replyTo: { type: "string", optional: true, description: "Optional message id you are answering (threads the reply)." },
+  artifact: { type: "string", optional: true, description: "Optional checkable artifact reference (path or URL, max 500 chars). Stored on the message, shown by inbox/gather/thread." },
+  priority: { type: "string", optional: true, description: "Optional urgency flag: high or normal (default normal). Readers filter with inbox --priority / dm_inbox priority." },
+  checkpoint: { type: "boolean", optional: true, description: "Mark as a progress checkpoint on a thread (labeled in transcripts, skipped by unacked triage — never needs ack)." },
+  also_channel: { type: "boolean", optional: true, description: "With to_group: also append the brief to each group's channel (grp-<group>), stamped with the DM batch id so gather picks it up." },
+  board: { type: "string", optional: true, description: "Optional absolute board path, e.g. C:/proj/.crewbus. Overrides CREWBUS_DIR and auto-detection." },
+};
+
+const dmSendArgs = Object.fromEntries(
+  Object.entries(DM_SEND_ARGS).map(([name, def]) => {
+    let schema = argSchema(def.type);
+    if (def.optional) schema = schema.optional();
+    return [name, schema.describe(def.description)];
+  })
+);
+
+export const inputSchema = {
+  type: "object",
+  properties: Object.fromEntries(
+    Object.entries(DM_SEND_ARGS).map(([name, def]) => [name, { type: def.type, description: def.description }])
+  ),
+  required: Object.entries(DM_SEND_ARGS).filter(([, def]) => !def.optional).map(([name]) => name),
+  additionalProperties: false,
+};
+
+const dmSendTool = {
   description:
     "Send a direct message to another AI agent via crewbus. Use whenever you want to coordinate, share a finding, or ask a peer. Fire-and-forget like Slack — the peer's session gets it injected into context. \`to\` accepts a comma list (broadcast: one copy each, shared batch id, up to 10000; fan-outs over 20 use one broadcast file) or @all for everyone. Args: from (your stable agent name), to (peer's agent name), body (message text), subject (optional mission line), replyTo (optional msg id you are answering), board (optional absolute board path when your session runs outside the project).",
-  args: {
-    from: tool.schema.string().describe("Your stable agent name, e.g. alice. Keep it constant for the session."),
-    to: tool.schema.string().describe("Recipient agent name, e.g. bob — comma list for broadcast up to 10000: alice,bob,carol — or @all for everyone. They receive it on inbox/listen even before registering."),
-    to_group: tool.schema.string().optional().describe("Named group(s) to fan out to, e.g. eng-team (CLI: group create eng-team --add a,b,c). Merged with to."),
-    token: tool.schema.string().optional().describe("Your agent token from the first send (or CREWBUS_TOKEN env). First send as a new name mints its token."),
-    body: tool.schema.string().describe("Message text, 1..8000 chars."),
-    subject: tool.schema.string().optional().describe("Optional mission line, e.g. 'brief: borderless cards'. Shown above the body."),
-    replyTo: tool.schema.string().optional().describe("Optional message id you are answering (threads the reply)."),
-    artifact: tool.schema.string().optional().describe("Optional checkable artifact reference (path or URL, max 500 chars). Stored on the message, shown by inbox/gather/thread."),
-    priority: tool.schema.string().optional().describe("Optional urgency flag: high or normal (default normal). Readers filter with inbox --priority / dm_inbox priority."),
-    checkpoint: tool.schema.boolean().optional().describe("Mark as a progress checkpoint on a thread (labeled in transcripts, skipped by unacked triage — never needs ack)."),
-    also_channel: tool.schema.boolean().optional().describe("With to_group: also append the brief to each group's channel (grp-<group>), stamped with the DM batch id so gather picks it up."),
-    board: tool.schema.string().optional().describe("Optional absolute board path, e.g. C:/proj/.crewbus. Overrides CREWBUS_DIR and auto-detection."),
-  },
+  args: dmSendArgs,
   async execute(args, context) {
     const from = clean(args.from, "from");
     const boardArgEarly = args.board === undefined || args.board === null || String(args.board).trim() === "" ? undefined : String(args.board);
@@ -650,13 +702,25 @@ export default tool({
     if (sent.length > 10) return \`sent \${sent.length} messages [board \${root}] batch \${batch}: \${sent.slice(0, 10).join(", ")} + \${sent.length - 10} more\${chanNote}\${tokenHint}\`;
     return \`sent \${sent.length} messages [board \${root}] batch \${batch}: \${sent.join(", ")}\${chanNote}\${tokenHint}\`;
   },
-});
+};
+
+export default pluginTool(dmSendTool);
 `;
 
 const OPENCODE_PLUGIN_DM_WATCH = `// .opencode/plugins/dm-watch.js — inject DMs into context (crewbus v2).
 // Watches <board>/dm/<agent>/*.json + <board>/broadcast/*.json (addressed to
 // <agent> or @all) and delivers new messages to the live opencode session
-// registered for <agent> via client.session.promptAsync.
+// registered for <agent> via v1 \`client.session.promptAsync\` or v2
+// \`ctx.session.synthetic\`.
+//
+// Dual-format plugin for both opencode lines:
+//   - v1 expects a default export with \`server(input)\` (legacy shape
+//     \`{ id, server }\`); it adds the \`experimental.session.compacting\` hook.
+//   - v2 expects a default export \`{ id, setup(ctx) }\`; it registers the
+//     \`dm-send\` tool through \`ctx.tool.transform\` (v2 has no tools/ auto-
+//     discovery), registers the \`compaction\` session hook, and delivers via
+//     \`ctx.session.synthetic\`.
+// Both share the same file-protocol watcher core below.
 //
 // Routing: .crewbus/agents/<name>.json holds { sessionId }. The dm-send
 // tool writes it on every send; register --session writes it from the CLI.
@@ -673,10 +737,11 @@ const OPENCODE_PLUGIN_DM_WATCH = `// .opencode/plugins/dm-watch.js — inject DM
 //
 // Delivery is at-least-once: the claim wins the race between watcher
 // instances, but the marker is released (and the cursor left alone) when
-// promptAsync throws — e.g. pushing into a stale session from yesterday
-// fails with \`encrypted_content was not issued to this caller\`. Stale
-// session mappings are then invalidated so mail waits for pull until the
-// live session re-registers, instead of being black-holed as delivered.
+// the push throws — e.g. pushing into a stale v1 session from yesterday
+// fails with \`encrypted_content was not issued to this caller\`, and v2
+// synthetic fails with a session-not-found error. Stale session mappings
+// are then invalidated so mail waits for pull until the live session
+// re-registers, instead of being black-holed as delivered.
 //
 // Agents with no known session are skipped — their mail waits in the inbox
 // for pull (\`inbox --from <you>\`), so one idle session never steals another
@@ -713,8 +778,12 @@ function readJsonSafe(p) {
   }
 }
 
-export const DmWatchPlugin = async ({ client, directory }) => {
-  const root = boardRoot(directory);
+// Shared watcher core. \`push(sessionID, text)\` performs the harness-specific
+// delivery (v1 promptAsync / v2 synthetic); \`logWarn(message)\` reports push or
+// registration failures. Returns { root, start, dispose, compactionLines }.
+function createWatcher({ directory, push, logWarn }) {
+  const resolvedDir = directory || process.cwd();
+  const root = boardRoot(resolvedDir);
   const dmDir = path.join(root, "dm");
   const agentsDir = path.join(root, "agents");
   const deliveredDir = path.join(root, "delivered");
@@ -824,14 +893,15 @@ export const DmWatchPlugin = async ({ client, directory }) => {
     } catch {}
   }
 
-  // promptAsync into a dead session throws provider errors like
-  // "[invalid_request_error] reasoning \`encrypted_content\` was not issued
-  // to this caller". Those mean the routing entry is stale, not the
-  // message — drop the mapping so mail waits for pull (\`inbox\`) until the
-  // live session re-registers via \`register --session\` or \`dm-send\`.
+  // promptAsync / synthetic into a dead session throws provider/runtime
+  // errors like "[invalid_request_error] reasoning \`encrypted_content\` was
+  // not issued to this caller" (v1) or SessionNotFoundError (v2). Those mean
+  // the routing entry is stale, not the message — drop the mapping so mail
+  // waits for pull (\`inbox\`) until the live session re-registers via
+  // \`register --session\` or \`dm-send\`.
   function isStaleSessionError(e) {
-    const s = String((e && e.message ? e.message : e) || "");
-    return /encrypted_content|invalid_request_error|unknown session|session not found|no such session|not issued to this caller/i.test(s);
+    const s = String((e && (e.message || e._tag || e.name)) || e || "");
+    return /encrypted_content|invalid_request_error|unknown session|session not found|no such session|not issued to this caller|SessionNotFoundError/i.test(s);
   }
 
   function invalidateSession(agent, sessionID) {
@@ -983,11 +1053,7 @@ export const DmWatchPlugin = async ({ client, directory }) => {
     if (!claim(agent, msg.id, sessionID)) return;
     const text = formatDm(msg);
     try {
-      if (client.session && typeof client.session.promptAsync === "function") {
-        await client.session.promptAsync({ path: { id: sessionID }, body: { parts: [{ type: "text", text }] } });
-      } else if (client.session && typeof client.session.prompt === "function") {
-        await client.session.prompt({ path: { id: sessionID }, body: { parts: [{ type: "text", text }] } });
-      }
+      await push(sessionID, text);
       advanceCursor(agent, msg.id);
       // A completed push is the only proof of life this watcher can
       // observe directly — refresh the mapping TTL so live sessions
@@ -998,13 +1064,7 @@ export const DmWatchPlugin = async ({ client, directory }) => {
       releaseClaim(agent, msg.id);
       if (isStaleSessionError(e)) invalidateSession(agent, sessionID);
       try {
-        await client.app.log({
-          body: {
-            service: "dm-watch",
-            level: "warn",
-            message: "DM push failed for " + agent + " (" + msg.id + "), released for retry: " + detail,
-          },
-        });
+        await logWarn("DM push failed for " + agent + " (" + msg.id + "), released for retry: " + detail);
       } catch {}
     }
   }
@@ -1081,10 +1141,20 @@ export const DmWatchPlugin = async ({ client, directory }) => {
     }
   }
 
-  const timer = setInterval(() => {
+  let timer = null;
+  function start() {
+    if (timer) return;
+    timer = setInterval(() => {
+      poll().catch(() => {});
+    }, POLL_MS);
     poll().catch(() => {});
-  }, POLL_MS);
-  poll().catch(() => {});
+  }
+  function dispose() {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }
 
   // C1 lite recovery (self-contained: no bin/lib imports — the plugin ships
   // standalone). Same scoring spirit as \`crewbus recover\`, minus the
@@ -1099,7 +1169,7 @@ export const DmWatchPlugin = async ({ client, directory }) => {
       try {
         for (const f of fs.readdirSync(logsDir)) if (f.endsWith(".token")) tokenNames.add(f.slice(0, -6).toLowerCase());
       } catch {}
-      const cwd = String(process.cwd() || "").replace(/\\\\/g, "/").toLowerCase();
+      const cwd = String(resolvedDir || process.cwd() || "").replace(/\\\\/g, "/").toLowerCase();
       for (const f of fs.readdirSync(agentsDir)) {
         if (!f.endsWith(".json")) continue;
         const doc = readJsonSafe(path.join(agentsDir, f));
@@ -1126,54 +1196,202 @@ export const DmWatchPlugin = async ({ client, directory }) => {
     return cands;
   }
 
+  // Compaction rehydration lines: opencode summarizes the session, so the
+  // agent wakes up forgetting its name, board, and token. Push the same
+  // identity card \`crewbus-hook compact\` prints into the summary prompt.
+  // When the session↔agent map misses, try board-side recovery BEFORE
+  // calling the agent "unknown" (post-compaction rehydration: C1):
+  //   1. register --session <id> binding stored on the agent doc
+  //   2. CREWBUS_AGENT env (set when the session boots via launch)
+  //   3. token-file + cwd evidence (agents roster ∩ logs/*.token)
+  // A resolved candidate drives the card; an unresolved one prints the
+  // crewbus recover path instead — never suggest re-registering a thrown
+  // "unknown" (those sentinel names refuse to mint, and for good reason).
+  function compactionLines(sessionID) {
+    try {
+      refreshAgentMap();
+      let agent = null;
+      for (const [name, sid] of agentToSession) if (sid === sessionID) agent = name;
+      let proven = false;
+      if (!agent) agent = (process.env.CREWBUS_AGENT || "").trim() || null;
+      if (!agent) {
+        const cands = recoverCandidatesLite(sessionID);
+        if (cands[0] && cands[0].score >= 2) {
+          agent = cands[0].name;
+          proven = cands[0].proven || cands[0].score >= 3;
+        }
+      }
+      if (agent) {
+        const lines = [
+          \`crewbus: context refreshed after compaction. You are '\${agent}' on board \${root}\${proven ? " (identity cross-checked)" : ""}.\`,
+          \`Token: read \${path.join(root, "logs", agent + ".token")} into CREWBUS_TOKEN (0600 file written at register/mint). Lost it? Ask the orchestrator to revoke it, then re-register for a fresh one.\`,
+          \`Then: crewbus inbox --from \${agent} --unacked --digest (escalate to full reads on hits).\`,
+        ];
+        const doc = readJsonSafe(path.join(root, "agents", agent + ".json"));
+        const ws = doc && doc.briefId ? readJsonSafe(path.join(root, "worker-sessions", agent + ".json")) : null;
+        if (ws && (ws.promptPath || ws.origPromptPath)) lines.push(\`Your brief: re-read \${ws.promptPath || ws.origPromptPath} from worker-sessions if present.\`);
+        return lines;
+      }
+      return [
+        \`crewbus: context refreshed after compaction, but THIS session's agent could not be identified on board \${root}.\`,
+        \`Recover (read-only, never mints): crewbus recover\${sessionID ? \` --session \${sessionID}\` : ""} — it ranks candidate identities from the board (register session binding, token files, cwd history) and prints exact resume commands.\`,
+        \`NEVER re-register as 'unknown'/'me'/'you' — those sentinel names are reserved and refuse to mint; recover your real identity instead.\`,
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  return { root, start, dispose, compactionLines };
+}
+
+// v1 entry (legacy default export \`{ id, server }\`): opencode passes the SDK
+// client + project directory. Keep the \`DmWatchPlugin\` export for existing
+// callers/tests.
+export const DmWatchPlugin = async ({ client, directory } = {}) => {
+  const watcher = createWatcher({
+    directory: directory || process.cwd(),
+    async push(sessionID, text) {
+      if (client && client.session && typeof client.session.promptAsync === "function") {
+        await client.session.promptAsync({ path: { id: sessionID }, body: { parts: [{ type: "text", text }] } });
+      } else if (client && client.session && typeof client.session.prompt === "function") {
+        await client.session.prompt({ path: { id: sessionID }, body: { parts: [{ type: "text", text }] } });
+      } else {
+        throw new Error("client.session.promptAsync/prompt unavailable");
+      }
+    },
+    async logWarn(message) {
+      try {
+        if (client && client.app && typeof client.app.log === "function") {
+          await client.app.log({
+            body: {
+              service: "dm-watch",
+              level: "warn",
+              message,
+            },
+          });
+          return;
+        }
+      } catch {}
+      try {
+        console.warn("[crewbus dm-watch] " + message);
+      } catch {}
+    },
+  });
+
+  watcher.start();
   return {
-    // Compaction rehydration: opencode summarizes this session, so the agent
-    // wakes up forgetting its name, board, and token. Push the same identity
-    // card \`crewbus-hook compact\` prints into the summary prompt. When the
-    // session↔agent map misses, try board-side recovery BEFORE calling the
-    // agent "unknown" (post-compaction rehydration: C1):
-    //   1. register --session <id> binding stored on the agent doc
-    //   2. CREWBUS_AGENT env (set when the session boots via launch)
-    //   3. token-file + cwd evidence (agents roster ∩ logs/*.token)
-    // A resolved candidate drives the card; an unresolved one prints the
-    // crewbus recover path instead — never suggest re-registering a thrown
-    // "unknown" (those sentinel names refuse to mint, and for good reason).
     "experimental.session.compacting": async (input, output) => {
       try {
         if (!output || !Array.isArray(output.context)) return;
-        refreshAgentMap();
-        let agent = null;
-        for (const [name, sid] of agentToSession) if (sid === (input && input.sessionID)) agent = name;
-        let proven = false;
-        if (!agent) agent = (process.env.CREWBUS_AGENT || "").trim() || null;
-        if (!agent) {
-          const cands = recoverCandidatesLite(input && input.sessionID);
-          if (cands[0] && cands[0].score >= 2) {
-            agent = cands[0].name;
-            proven = cands[0].proven || cands[0].score >= 3;
-          }
-        }
-        if (agent) {
-          output.context.push(\`crewbus: context refreshed after compaction. You are '\${agent}' on board \${root}\${proven ? " (identity cross-checked)" : ""}.\`);
-          output.context.push(\`Token: read \${path.join(root, "logs", agent + ".token")} into CREWBUS_TOKEN (0600 file written at register/mint). Lost it? Ask the orchestrator to revoke it, then re-register for a fresh one.\`);
-          output.context.push(\`Then: crewbus inbox --from \${agent} --unacked --digest (escalate to full reads on hits).\`);
-          const doc = readJsonSafe(path.join(root, "agents", agent + ".json"));
-          const ws = doc && doc.briefId ? readJsonSafe(path.join(root, "worker-sessions", agent + ".json")) : null;
-          if (ws && (ws.promptPath || ws.origPromptPath)) output.context.push(\`Your brief: re-read \${ws.promptPath || ws.origPromptPath} from worker-sessions if present.\`);
-        } else {
-          output.context.push(\`crewbus: context refreshed after compaction, but THIS session's agent could not be identified on board \${root}.\`);
-          output.context.push(\`Recover (read-only, never mints): crewbus recover\${input && input.sessionID ? \` --session \${input.sessionID}\` : ""} — it ranks candidate identities from the board (register session binding, token files, cwd history) and prints exact resume commands.\`);
-          output.context.push(\`NEVER re-register as 'unknown'/'me'/'you' — those sentinel names are reserved and refuse to mint; recover your real identity instead.\`);
-        }
+        const lines = watcher.compactionLines(input && input.sessionID);
+        for (const line of lines) output.context.push(line);
       } catch {}
     },
     dispose: async () => {
-      clearInterval(timer);
+      watcher.dispose();
     },
   };
 };
 
-export default DmWatchPlugin;
+// v2 picks up tool arg metadata from \`def.args\` if a sibling dm-send.js
+// predates the exported plain JSON schema.
+function toInputSchema(args) {
+  const properties = {};
+  const required = [];
+  for (const [k, v] of Object.entries(args || {})) {
+    if (!v || typeof v !== "object") continue;
+    const prop = {};
+    if (typeof v.type === "string") prop.type = v.type;
+    if (typeof v.description === "string") prop.description = v.description;
+    properties[k] = prop;
+    if (!v.optional) required.push(k);
+  }
+  return { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false };
+}
+
+const dmWatchPlugin = {
+  id: "crewbus.dm-watch",
+  // v1 loader reads default.server(input) and ignores the v2 \`setup\` key.
+  server: DmWatchPlugin,
+  // v2 loader reads default.setup(ctx) and strips unknown keys.
+  async setup(ctx) {
+    const directory = (ctx && ctx.location && ctx.location.directory) || process.cwd();
+    const logWarn = async (message) => {
+      try {
+        console.warn("[crewbus dm-watch] " + message);
+      } catch {}
+    };
+    const watcher = createWatcher({
+      directory,
+      async push(sessionID, text) {
+        if (!ctx || !ctx.session || typeof ctx.session.synthetic !== "function") {
+          throw new Error("ctx.session.synthetic unavailable");
+        }
+        await ctx.session.synthetic({ sessionID, text });
+      },
+      logWarn,
+    });
+
+    // v2 has no \`.opencode/tools/*\` auto-discovery: register the dm-send
+    // tool from the sibling tool file through the plugin tool transform.
+    try {
+      const mod = await import("../tools/dm-send.js");
+      const def = mod && mod.default ? mod.default : null;
+      if (def && typeof def.execute === "function" && ctx && ctx.tool && typeof ctx.tool.transform === "function") {
+        const schema = (mod && mod.inputSchema) || toInputSchema(def.args);
+        await ctx.tool.transform((editor) => {
+          editor.add({
+            name: "dm-send",
+            description: def.description,
+            input: schema,
+            async execute(input, toolCtx) {
+              const result = await def.execute(input || {}, {
+                ...(toolCtx || {}),
+                directory,
+                worktree: directory,
+              });
+              const text =
+                typeof result === "string"
+                  ? result
+                  : result && typeof result === "object" && result.output !== undefined
+                    ? String(result.output)
+                    : String(result);
+              return { content: text };
+            },
+          });
+        });
+      }
+    } catch (e) {
+      await logWarn("dm-send tool registration failed: " + (e && e.message ? e.message : String(e)));
+    }
+
+    // v2 compaction hook replaces v1's experimental.session.compacting:
+    // \`event.system\` is the system prompt part array, so append the identity
+    // card as an extra system text part.
+    try {
+      if (ctx && ctx.session && typeof ctx.session.hook === "function") {
+        await ctx.session.hook("compaction", (event) => {
+          try {
+            const lines = watcher.compactionLines(event && event.sessionID);
+            if (lines.length > 0 && event && Array.isArray(event.system)) {
+              event.system.push({ type: "text", text: lines.join("\\n") });
+            }
+          } catch {}
+        });
+      }
+    } catch (e) {
+      await logWarn("compaction hook registration failed: " + (e && e.message ? e.message : String(e)));
+    }
+
+    watcher.start();
+    return () => {
+      watcher.dispose();
+    };
+  },
+};
+
+export default dmWatchPlugin;
 `;
 
 // ---------------------------------------------------------------------------
@@ -1555,8 +1773,8 @@ function mergeCursorHooks(file, hookAbs, boardExtra) {
 //   name one literal server; `Bash(...)` globs; `Read(...)` paths).
 // - opencode: `opencode.json` project `permission` object (v1 line; tool-name
 //   keys + wildcards, bash/read pattern objects, last match wins) — VERIFIED
-//   (opencode.ai/docs/permissions; repo pins opencode 1.18.x). The v2
-//   `permissions` array format is NOT written (UNVERIFIED here).
+//   (opencode.ai/docs/permissions; repo verifies opencode 1.19.6 + 2.6.7).
+//   The v2 `permissions` array format is NOT written (UNVERIFIED here).
 // - cursor: `.cursor/permissions.json` mcpAllowlist/terminalAllowlist —
 //   VERIFIED (cursor.com/docs/reference/permissions: `server:tool` entries,
 //   `:` separates base command from args glob).
@@ -4947,9 +5165,9 @@ function cmdDoctor(args) {
   for (const h of ids) {
     switch (h) {
       case "opencode":
-        if (fs.existsSync(path.join(cwd, ".opencode", "tools", "dm-send.js"))) ok("opencode tool .opencode/tools/dm-send.js");
+        if (fs.existsSync(path.join(cwd, ".opencode", "tools", "dm-send.js"))) ok("opencode tool .opencode/tools/dm-send.js (v1 auto-loads; v2 plugin registers it)");
         else no("opencode tool .opencode/tools/dm-send.js", "run: crewbus init --harness opencode (then restart opencode)");
-        if (fs.existsSync(path.join(cwd, ".opencode", "plugins", "dm-watch.js"))) ok("opencode plugin .opencode/plugins/dm-watch.js");
+        if (fs.existsSync(path.join(cwd, ".opencode", "plugins", "dm-watch.js"))) ok("opencode plugin .opencode/plugins/dm-watch.js (v1 hooks + v2 setup)");
         else no("opencode plugin .opencode/plugins/dm-watch.js", "run: crewbus init --harness opencode (then restart opencode)");
         // Binary + schema sanity for the respawn capture path (only when the
         // harness is actually installed): the log stream the session-id
@@ -4979,7 +5197,7 @@ function cmdDoctor(args) {
               no("opencode run --help", `could not run the resolved binary ${exe}: ${detail}`);
             }
             const st = opencodeStorageStatus();
-            if (st.status === "ok") ok(`opencode storage DB session table readable ${st.dbPath}`);
+            if (st.status === "ok") ok(`opencode storage DB ${st.table || "session"} table readable ${st.dbPath}`);
             else if (st.status === "no-db") warn(`opencode storage DB not found (${st.dbPath}) — respawn capture limited to log scan`);
             else if (st.status === "no-sqlite") warn(`node:sqlite unavailable (needs Node >= 22) — respawn capture limited to log scan`);
             else if (st.status === "drift") no(`opencode storage DB session table ${st.dbPath}`, "schema drift — storage fallback cannot read session rows; update crewbus");

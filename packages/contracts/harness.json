@@ -15,8 +15,8 @@
       "resume": true,
       "capabilities": { "jsonLog": true, "preassign": false, "compactionHook": "verified", "autoModes": ["auto-approve"] },
       "permissionMap": { "supervised": "default prompts", "autoEdits": "not offered — supervised + note", "auto": "--auto (auto-approve non-denied)", "full": "--auto --i-understand-danger" },
-      "spawnArgs": "run --file <brief> --format json",
-      "resumeArgs": "run --session <id> --file <brief|catchup> --format json"
+      "spawnArgs": "run --file <brief> --format json [--dir <cwd> on v1 only]",
+      "resumeArgs": "run --session <id> --file <brief|catchup> --format json [--dir <cwd> on v1 only]"
     },
     {
       "driver": "claude",

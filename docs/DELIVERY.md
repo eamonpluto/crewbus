@@ -172,21 +172,25 @@ terminates everything when the whole run is lost.
   can be recovered from the worker log. `spawn-status` lazily extracts it
   into `worker-sessions/<name>.json` (kept beside — not inside — the
   agent doc, so presence heartbeats can never wipe it; machine-local,
-  never synced). Provenance is tracked (`preassigned` /
-  `preassigned-confirmed` / `log` / `log-override` — a disagreeing log
-  wins, in case the installed harness ignored the flag).
+  never synced). For opencode, when the log is still empty, crewbus also
+  probes the harness SQLite session DB (`session` on v1, `session_v2` on
+  v2) by spawn title + cwd. Provenance is tracked (`preassigned` /
+  `preassigned-confirmed` / `log` / `log-override` / `storage` — a disagreeing
+  log wins, in case the installed harness ignored the flag).
 - **Pre-assigned ids (the mid-run-kill case).** Log parsing can't cover a
   worker killed before emitting anything (notably grok, whose id only
   arrives end-of-run). Where the CLI supports creating with an id,
   `bootWorker` mints a UUID and passes it in (`claude --session-id`,
   grok `-s`, qwen `--session-id`), so the binding holds a resumable id from boot. opencode
   has no pre-set flag (its id arrives in the first stream event — the
-  residual window is milliseconds); codex relies on `thread.started`;
+  residual window is milliseconds, with the SQLite `session`/`session_v2`
+  probe as fallback); codex relies on `thread.started`;
   cursor/agy offer neither. DeepSeek also has no fresh-run pre-set flag
   (`--session-id` only resumes an existing persisted session), so its id
   arrives in the initial `{"type":"session","sessionId":"..."}` JSON event.
 - **Respawn (`respawn --from orchestrator --to <worker>`).** Reboots one dead
-  worker in its *same* harness conversation: `opencode run --session`,
+  worker in its *same* harness conversation: `opencode run --session`
+  (`--dir` on v1, omitted on v2 where child cwd is authoritative),
   `claude -p --resume` (+ `CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1` so a
   killed turn continues), `codex exec resume`, `grok -r`, agy
   `--conversation`, cursor `--resume`, qwen `--resume`, deepseek `--session-id <id>`

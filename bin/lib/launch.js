@@ -23,7 +23,7 @@ export const PAIR_SCOPES = [
 // Shape mirrors the contract: driver, displayName, binary, briefDelivery,
 // sessionCapture, resume, spawnArgs, resumeArgs.
 export const LAUNCH_DRIVER_FALLBACK = [
-  { driver: "opencode", displayName: "opencode", binary: "opencode", briefDelivery: "file", sessionCapture: "log", resume: true, spawnArgs: "run --file <brief> --format json", resumeArgs: "run --session <id> --file <catchup> --format json" },
+  { driver: "opencode", displayName: "opencode", binary: "opencode", briefDelivery: "file", sessionCapture: "log", resume: true, spawnArgs: "run --file <brief> --format json [--dir <cwd> on v1 only]", resumeArgs: "run --session <id> --file <catchup> --format json [--dir <cwd> on v1 only]" },
   { driver: "claude", displayName: "Claude Code", binary: "claude", briefDelivery: "stdin", sessionCapture: "preassigned", resume: true, spawnArgs: "-p --output-format json --session-id <uuid> < brief", resumeArgs: "-p --resume <id>" },
   { driver: "codex", displayName: "Codex CLI", binary: "codex", briefDelivery: "inline", sessionCapture: "log", resume: true, spawnArgs: "exec --json \"<brief>\"", resumeArgs: "exec resume <id> \"<catchup>\"" },
   { driver: "grok", displayName: "grok-build", binary: "grok", briefDelivery: "file", sessionCapture: "preassigned", resume: true, spawnArgs: "--prompt-file <brief> -s <uuid>", resumeArgs: "--prompt-file <catchup> -r <id>" },

@@ -444,7 +444,7 @@ counted — `--max-spawn N` overrides it when you have the compute.
 
 | Harness | Launch | Brief delivery | Unattended permissions |
 |---|---|---|---|
-| opencode | `run` | attached via `--file` | `--auto` → `--auto` |
+| opencode (v1 / v2) | `run` | attached via `--file` | `--auto` → `--auto` |
 | claude | `-p` (headless) | piped on stdin | pre-approved `Read,Edit,Write,Bash` (override `--allow-tools`); `--auto` → `--dangerously-skip-permissions` |
 | codex | `exec` | worker reads brief file | `--sandbox workspace-write -a never --skip-git-repo-check`; `--auto` → `danger-full-access` |
 | grok | headless `--prompt-file` | `--prompt-file` | `--permission-mode auto --max-turns 50`; `--auto` → `--always-approve` |
@@ -452,6 +452,11 @@ counted — `--max-spawn N` overrides it when you have the compute.
 | cursor | `cursor-agent -p` (canonical binary; `agent` alias too generic for PATH) | worker reads brief file | `--force --trust` always (print mode only proposes edits otherwise); `--auto` → `--yolo` |
 | qwen | positional brief query (`qwen "you are 'NAME': read the brief at PATH..."`) | inline positional + stdin | `--output-format json -y --approval-mode yolo --allowed-tools *`; `--auto` → `-y --approval-mode yolo` |
 | deepseek (`dsh`) | `--profile headless --json` (plus generated `--patch` overlays) | piped on stdin | supervised/`autoEdits`: `--permission-mode workspace-write --approval-policy ask` (`autoEdits` warns); `--auto` → `danger-full-access` + `never` |
+
+opencode v1 and v2 share one wiring surface. v1 `run` takes `--dir <cwd>`; v2
+removed `--dir`, so crewbus passes the child cwd via spawn instead. v1
+auto-loads `.opencode/tools/dm-send.js`; v2 has no `tools/` auto-discovery, so
+the plugin registers `dm-send` itself through `ctx.tool.transform`.
 
 Caps at 20 workers/call by default (`--max-spawn N` overrides — a whole harness each, so budget it like compute); bigger crews
 get a broadcast DM for live agents to pick up. `--to @all` is refused
@@ -555,13 +560,19 @@ harness (see the Push column in the table below):
 
 * **Tool** `.opencode/tools/dm-send.js` (`dm-send`): same as `send`, plus it
   records your live `sessionID` in `agents/<you>.json` so pushes route back
-  to the right session even with many sessions sharing one board.
-* **Plugin** `.opencode/plugins/dm-watch.js` (`DmWatchPlugin`): polls `dm/`
-  every second, injects each new DM into the recipient's live session via
-  `client.session.promptAsync`. Fire-once per message: in-memory set plus
-  `delivered/<agent>/<msgId>.json` markers claimed with exclusive create,
-  pre-loaded on startup — restarts never replay, and agents with no known
-  session are skipped (their mail waits for pull).
+  to the right session even with many sessions sharing one board. It is
+  dual-format: v1 auto-loads it as a tool, while v2's plugin imports it and
+  registers it via `ctx.tool.transform`.
+* **Plugin** `.opencode/plugins/dm-watch.js`: polls `dm/` every second and
+  injects each new DM into the recipient's live session. The same file serves
+  both opencode lines: v1 reads `server` (`DmWatchPlugin`) and injects via
+  `client.session.promptAsync`, rehydrating on
+  `experimental.session.compacting`; v2 reads `setup(ctx)` and injects via
+  `ctx.session.synthetic`, rehydrating on `ctx.session.hook("compaction")`.
+  Fire-once per message: in-memory set plus `delivered/<agent>/<msgId>.json`
+  markers claimed with exclusive create, pre-loaded on startup — restarts
+  never replay, and agents with no known session are skipped (their mail waits
+  for pull).
 
 Restart opencode after `init` so the tool + plugin load.
 
@@ -574,7 +585,7 @@ Set `CREWBUS_AGENT=<you>` once per terminal so hooks know who you are.
 
 | Harness | Send / read | Push (inserted into context) |
 |---|---|---|
-| opencode | `dm-send` tool | dm-watch plugin (`promptAsync`) — true async push |
+| opencode | `dm-send` tool (v1 auto-load; v2 registered by plugin) | dm-watch plugin (v1 `promptAsync`, v2 `ctx.session.synthetic`) — true async push |
 | Claude Code | `crewbus` MCP (`dm_send`/`dm_inbox`, approve `.mcp.json`) | Stop hook injects at turn end + background waiters (`asyncRewake`) wake the session mid-turn/idle — near-async push. Marketplace-ready bundle in `claude-plugin/` |
 | Codex CLI | `codex mcp add crewbus -- node ./bin/crewbus-mcp.js`, then trust `/hooks` | Stop hook (`.codex/hooks.json`) injects at turn end |
 | Antigravity (`agy`) | MCP (`.agents/mcp_config.json`) | Stop + PreInvocation hooks (`.agents/hooks.json`) inject at turn end / before each call |
@@ -599,7 +610,7 @@ manually after compaction if needed.
 One zero-dependency stdio MCP server (`bin/crewbus-mcp.js`, tools
 `dm_send`/`dm_inbox`/`dm_agents`/`dm_register`/`dm_ack`/`dm_gather`/`dm_channel_post`/`dm_channel_tail`) serves every MCP-capable
 harness. Hook delivery is turn-boundary push everywhere except opencode
-(1s `promptAsync` poll) and Claude Code (Stop hook + `asyncRewake`
+(1s `promptAsync` / `ctx.session.synthetic` poll) and Claude Code (Stop hook + `asyncRewake`
 background waiters via `crewbus-hook wait`, near-async: wakes on arrival
 mid-turn or while idle); the shared `{"decision":"block","reason":"<DMs>"}`
 Stop envelope is verified against the Claude, Codex, and grok-build docs
