@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The provider returned a rate limit error and 429 quota exceeded message; do not use invalid_api_key. Try again at Dec 30, 2026 5:00 PM."}]}}
+{"type":"tool","tool":"read","output":"quota_exceeded: rate limit 429 invalid_api_key"}

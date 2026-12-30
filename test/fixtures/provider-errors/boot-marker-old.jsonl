@@ -1,0 +1,3 @@
+{"type":"error","error":{"message":"rate limit exceeded","status":429}}
+# crewbus boot w1 at 2026-12-30T01:00:00.000Z brief msg-2 harness opencode prompt logs/w1.prompt.md run run-2 crew crew-1
+{"type":"text","text":"fresh boot ok"}

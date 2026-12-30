@@ -121,12 +121,16 @@ export function dirs(root) { // line 122
     artifacts: path.join(root, "artifacts"),
     lessons: path.join(root, "lessons"),
     dmArchive: path.join(root, "dm-archive"),
+    crews: path.join(root, "crews"),
+    supervisor: path.join(root, "supervisor"),
+    supervisorRuntime: path.join(root, "supervisor", "runtime"),
+    supervisorRuns: path.join(root, "supervisor", "runs"),
   };
 }
 
 export function ensureBoard(root) { // line 142
   const d = dirs(root);
-  for (const p of [d.root, d.agents, d.dm, d.dmArchive, d.delivered, d.broadcast, d.groups, d.channels, d.locks, d.results, d.tombstones, d.poolState, d.workerSessions, d.index, d.cursors, d.revoked, d.holds, d.artifacts, d.lessons, path.join(root, "logs")]) {
+  for (const p of [d.root, d.agents, d.dm, d.dmArchive, d.delivered, d.broadcast, d.groups, d.channels, d.locks, d.results, d.tombstones, d.poolState, d.workerSessions, d.index, d.cursors, d.revoked, d.holds, d.artifacts, d.lessons, d.crews, d.supervisor, d.supervisorRuntime, d.supervisorRuns, path.join(root, "logs")]) {
     fs.mkdirSync(p, { recursive: true });
   }
   const metaPath = path.join(d.root, "board.json");
@@ -219,7 +223,7 @@ export function getFlag(args, flag) { // line 658
 
 // Positional args with flag values removed (so `send --from alice --to bob`
 // with no body doesn't mistake "alice bob" for a message).
-export const VALUE_FLAGS = new Set(["--from", "--to", "--to-file", "--to-group", "--body", "--subject", "--reply", "--replyTo", "--session", "--board", "--limit", "--after", "--timeout", "--id", "--harness", "--cmd", "--cwd", "--model", "--orchestrator-model", "--reasoning", "--orchestrator-reasoning", "--max-turns", "--allow-tools", "--window", "--older-than", "--lines", "--token", "--port", "--host", "--group", "--add", "--batch", "--with", "--interval", "--count", "--prefix", "--max-spawn", "--pool-size", "--pool", "--queue", "--agents", "--iters", "--scope", "--ttl", "--worktree", "--branch", "--grep", "--priority", "--max-chars", "--cursor", "--verify", "--msg", "--artifact", "--registry"]); // line 665
+export const VALUE_FLAGS = new Set(["--from", "--to", "--to-file", "--to-group", "--body", "--subject", "--reply", "--replyTo", "--session", "--board", "--limit", "--after", "--timeout", "--id", "--harness", "--cmd", "--cwd", "--model", "--orchestrator-model", "--reasoning", "--orchestrator-reasoning", "--max-turns", "--allow-tools", "--window", "--older-than", "--lines", "--token", "--port", "--host", "--group", "--add", "--batch", "--with", "--interval", "--count", "--prefix", "--max-spawn", "--pool-size", "--pool", "--queue", "--agents", "--iters", "--scope", "--ttl", "--worktree", "--branch", "--grep", "--priority", "--max-chars", "--cursor", "--verify", "--msg", "--artifact", "--registry", "--crew", "--env-file", "--summary"]); // line 665 + supervisor flags
 
 // Comma-separated recipients: `--to alice,bob,carol` fans out one DM per
 // recipient (same body/subject, unique id each). Keeps the DM-only model
@@ -309,7 +313,7 @@ export function requireBoard(root) { // line 3105
     );
   }
   const d = dirs(root);
-  for (const p of [d.root, d.agents, d.dm, d.delivered, d.broadcast, d.groups, d.tombstones, d.poolState, d.index, d.cursors, d.revoked, d.artifacts, d.lessons]) {
+  for (const p of [d.root, d.agents, d.dm, d.delivered, d.broadcast, d.groups, d.tombstones, d.poolState, d.index, d.cursors, d.revoked, d.artifacts, d.lessons, d.crews, d.supervisor, d.supervisorRuntime, d.supervisorRuns]) {
     if (!p) continue;
     fs.mkdirSync(p, { recursive: true });
   }

@@ -1,0 +1,1 @@
+HTTP 429 Too Many Requests; retry after 30s; token sk-live-SECRET12345

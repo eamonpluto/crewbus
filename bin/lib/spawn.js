@@ -30,6 +30,8 @@ import { touchAgent, readAgent, writeAgentFile, assertMintWon, mintToken, newSal
 import { readVisible, isCheckpoint } from "./mail.js";
 import { saveTokenFile, loadTokenFile } from "./tokenfile.js";
 import { shellChildSpec, shellChildOptions } from "./kidproc.js";
+import { pidAlive, parsePsEtime, isPidStale, pidStartTime, killLaneProcess } from "./process.js";
+export { pidAlive, parsePsEtime, isPidStale, pidStartTime };
 
 function resolveShellShot(exe, args, shell) {
   // Converts shell-needing targets to an explicit shell argv0 (no DEP0190);
@@ -1685,75 +1687,7 @@ export function workerStatus(d, name, lines) { // line 4381
   };
 }
 
-export function pidAlive(pid) { // line 4441
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e && e.code === "EPERM"; // exists, just not signalable
-  }
-}
-
-// Process start time (epoch ms) for pid-reuse detection. kill(pid, 0) only
-// proves *a* process holds the pid — after a reboot the OS recycles pids
-// and a dead worker reads as "running". Comparing start time against the
-// recorded spawnedAt closes that: a recycled pid started after we spawned.
-// Best-effort per platform (ps etime on unix, Get-Process on Windows);
-// null when unavailable — callers treat null as "unverifiable", never dead.
-const _startCache = new Map(); // pid -> { start, at } (avoids respawning ps per status poll)
-const PID_START_CACHE_MS = 60000;
-const PID_START_SKEW_MS = 120000;
-
-export function parsePsEtime(s) { // exported for tests (unix branch untestable on win32 boxes otherwise)
-  const m = /^(?:(\d+)-)?(\d+):(\d+)(?::(\d+))?$/.exec(String(s || "").trim());
-  if (!m) return null;
-  const dd = Number(m[1] || 0);
-  let hh = 0, mm = 0, ss = 0;
-  if (m[4] !== undefined) {
-    hh = Number(m[2]);
-    mm = Number(m[3]);
-    ss = Number(m[4]);
-  } else {
-    mm = Number(m[2]);
-    ss = Number(m[3]);
-  }
-  if (![dd, hh, mm, ss].every((n) => Number.isFinite(n) && n >= 0)) return null;
-  return ((dd * 24 + hh) * 3600 + mm * 60 + ss) * 1000;
-}
-
-// True when a live pid provably postdates the spawn (reboot + OS pid
-// reuse). False covers dead pids, missing timestamps, and unverifiable
-// platforms — callers must not treat false as "healthy", only "not stale".
-export function isPidStale(pid, spawnedAt) { // reconcile wiring
-  if (typeof pid !== "number" || !pidAlive(pid)) return false;
-  const since = spawnedAt ? Date.parse(spawnedAt) : NaN;
-  if (Number.isNaN(since)) return false;
-  const started = pidStartTime(pid);
-  if (started === null) return false;
-  return started > since + PID_START_SKEW_MS;
-}
-
-export function pidStartTime(pid) { // item 1: crash-consistent presence
-  if (!Number.isInteger(pid) || pid <= 0) return null;
-  const hit = _startCache.get(pid);
-  if (hit && Date.now() - hit.at < PID_START_CACHE_MS) return hit.start;
-  let start = null;
-  try {
-    if (process.platform === "win32") {
-      const out = execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).StartTime.ToString('o')`], { stdio: ["ignore", "pipe", "ignore"], timeout: 15000 });
-      const t = Date.parse(String(out || "").trim());
-      if (!Number.isNaN(t)) start = t;
-    } else {
-      const out = execFileSync("ps", ["-o", "etime=", "-p", String(pid)], { stdio: ["ignore", "pipe", "ignore"], timeout: 15000 });
-      const elapsed = parsePsEtime(out);
-      if (elapsed !== null) start = Date.now() - elapsed;
-    }
-  } catch {}
-  _startCache.set(pid, { start, at: Date.now() });
-  return start;
-}
-
-export async function killWorkers(d, names) { // line 4529
+export async function killWorkers(d, names) {
   const out = [];
   for (const name of names) {
     let doc = null;
@@ -1769,42 +1703,18 @@ export async function killWorkers(d, names) { // line 4529
       out.push({ name, result: "already-exited", pid });
       continue;
     }
-    // Safety guard (C2): a live pid that provably postdates the spawn record
-    // belongs to an UNRELATED process (reboot + OS pid reuse). Never kill it.
-    if (isPidStale(pid, doc.spawnedAt)) {
-      out.push({ name, result: "pid-stale", pid, detail: "pid recycled after a reboot — it is not this worker; nothing killed" });
-      continue;
+    const r = await killLaneProcess(pid, {
+      recordHostId: doc.hostId,
+      recordBootId: doc.bootId,
+      startedAt: doc.spawnedAt,
+    });
+    if (r.result === "killed" || r.result === "already-exited" || r.result === "kill-failed" || r.result === "still-alive") {
+      out.push({ name, result: r.result, pid, ...(r.detail ? { detail: r.detail } : {}) });
+    } else if (r.result === "pid-stale" || r.result === "boot-mismatch" || r.result === "host-mismatch") {
+      out.push({ name, result: "pid-stale", pid, detail: r.detail || "pid identity mismatch — nothing killed" });
+    } else {
+      out.push({ name, result: r.result, pid });
     }
-    try {
-      if (process.platform === "win32") {
-        // /T takes the whole tree: shell shims (cmd) outlive nothing.
-        execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
-      } else {
-        process.kill(pid);
-      }
-    } catch (e) {
-      // The process may have exited between the liveness check and the kill
-      // call (taskkill also returns non-zero for a dying tree). Re-check
-      // before reporting failure — a dead pid is not a kill failure.
-      let dead = false;
-      for (let i = 0; i < 20 && !dead; i++) {
-        await new Promise((r) => setTimeout(r, 50));
-        dead = !pidAlive(pid);
-      }
-      if (dead) {
-        out.push({ name, result: "already-exited", pid });
-        continue;
-      }
-      out.push({ name, result: "kill-failed", pid, detail: String((e && e.code) || e) });
-      continue;
-    }
-    // Kill is async — give it a beat, then confirm before reporting.
-    let dead = false;
-    for (let i = 0; i < 40 && !dead; i++) {
-      await new Promise((r) => setTimeout(r, 50));
-      dead = !pidAlive(pid);
-    }
-    out.push(dead ? { name, result: "killed", pid } : { name, result: "still-alive", pid });
   }
   return out;
 }

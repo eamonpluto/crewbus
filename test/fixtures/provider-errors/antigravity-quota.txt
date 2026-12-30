@@ -1,0 +1,4 @@
+Antigravity CLI 1.2
+error: quota exhausted for model gemini-3-pro
+quotaResetTimeStamp: 2026-12-30T05:00:00Z
+quotaResetDelay: 4m42s

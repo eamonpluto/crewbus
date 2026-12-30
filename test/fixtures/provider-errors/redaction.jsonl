@@ -1,0 +1,1 @@
+{"type":"error","error":{"message":"invalid api key sk-abcdef1234567890 for https://user:pass@example.com/v1?token=abc#frag Bearer eyJabcdefgh.abcdefgh.abcdefgh Authorization: Bearer supersecret","status":401}}

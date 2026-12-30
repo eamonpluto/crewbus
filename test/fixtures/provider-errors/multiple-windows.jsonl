@@ -1,0 +1,1 @@
+{"type":"error","error":{"message":"usage limit reached; retry_after: 120","status":429,"reset_at":"2026-12-30T04:00:00Z","windows":[{"name":"session","reset_at":"2026-12-30T05:00:00Z"},{"name":"weekly","reset_at":"2026-12-31T00:00:00Z"}]}}

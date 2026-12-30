@@ -1,0 +1,75 @@
+{
+  "contract": "crewbus orchestrator resilience and supervisor",
+  "version": 1,
+  "status": "v1",
+  "note": "Durable manifests, local runtime, provider failure classification, and local-only provider pauses. No secrets or env values in any shape below.",
+  "manifest": {
+    "version": 1,
+    "states": ["active", "completed", "failed", "stopped", "needs_attention"],
+    "kinds": ["crew", "orchestrator", "pool", "ad-hoc"],
+    "workerDesired": ["queued", "running", "completed", "stopped"],
+    "required": ["version", "id", "kind", "state", "createdAt", "workers"],
+    "policyKeys": [
+      "managed", "autoRespawn", "maxLaneRespawns", "maxTotalRespawns",
+      "backoffMs", "healthyResetMs", "orchestratorMaxRestarts",
+      "orchestratorBackoffMs", "resumeSession", "freshFallback",
+      "respectProviderLimits", "quotaAutoResume", "maxQuotaWaitMs",
+      "maxQuotaFailures", "quotaOpaqueBackoffMs", "quotaResumeJitterMs",
+      "quotaResetGraceMs"
+    ],
+    "orchestratorSpec": {
+      "fields": ["harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "keepEnv", "allowEnv", "budgetTokens", "budgetMinutes", "deadlineAt", "lifetime", "cmd"],
+      "nullable": true
+    },
+    "workerSpec": {
+      "fields": ["name", "briefId", "desired", "harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "deadlineAt", "keepEnv", "allowEnv", "promptPath", "originalLogPath"]
+    },
+    "resolution": { "fields": ["at", "by", "reason", "summary"], "nullable": true },
+    "quotaScopePattern": "^[a-z0-9._:-]{1,64}$"
+  },
+  "runtime": {
+    "version": 1,
+    "phases": ["pending", "launching", "running", "exited", "quota_blocked", "completed", "stopped", "exhausted", "needs_attention", "uncertain"],
+    "laneFields": [
+      "phase", "runId", "pid", "hostId", "bootId", "startedAt", "attempts",
+      "respawns", "lastError", "failureClass", "nextAttemptAt", "quotaScope",
+      "quotaFailures", "quotaBlockedUntil", "healthySince", "sessionId",
+      "completedAt", "reason"
+    ]
+  },
+  "runJournal": {
+    "phases": ["intent", "spawned", "failed", "uncertain"],
+    "kinds": ["worker", "orchestrator", "pool-worker"],
+    "required": ["runId", "crewId", "lane", "phase", "requestedAt"]
+  },
+  "providerFailure": {
+    "classes": [
+      "usage_limit", "quota_exhausted", "auth_error", "configuration_error",
+      "session_error", "provider_transient", "unknown_crash"
+    ],
+    "resetSources": ["explicit", "retry_after", "relative", "clock", "opaque"],
+    "classifierResult": {
+      "type": "object",
+      "required": ["class", "retryable", "message"],
+      "fields": ["class", "code", "retryable", "resetAt", "resetSource", "retryAfterMs", "message", "manualRequired"]
+    },
+    "providerLimits": {
+      "version": 1,
+      "scopeStates": ["auto_paused", "manual_block"],
+      "file": "supervisor/provider-limits.json",
+      "maxFileBytes": 1048576,
+      "scopeFields": ["state", "pausedUntil", "reason", "resetSource", "manualRequired", "failures", "lastFailure"],
+      "lastFailureFields": ["at", "lane", "runId", "class", "code", "message", "resetAt"]
+    }
+  },
+  "status": {
+    "topLevel": ["board", "supervisor", "providerLimits", "orchestrator", "crews", "totals", "warnings"],
+    "supervisorFields": ["installed", "scope", "serviceId", "running", "leader", "epoch", "lease", "lastReconcileAt", "intervalMs"],
+    "totalsFields": ["activeCrews", "runningWorkers", "quotaBlocked", "needsAttention"]
+  },
+  "service": {
+    "metadataFile": "supervisor/service.json",
+    "scopes": ["user", "system"],
+    "metadataFields": ["version", "serviceId", "scope", "board", "envFile", "nodePath", "cliPath", "platform", "artifactPath", "installedAt", "updatedAt"]
+  }
+}

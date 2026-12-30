@@ -1,0 +1,4 @@
+# crewbus boot w1 at 2026-12-30T00:00:00.000Z brief msg-1 harness opencode prompt logs/w1.prompt.md run run-1 crew crew-1
+{"type":"step_start","sessionID":"ses-1"}
+{"type":"text","text":"I will handle the rate limit gracefully"}
+{"type":"error","error":{"name":"APIError","data":{"message":"Rate limit exceeded. Please try again later.","statusCode":429,"responseBody":"{\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Rate limit exceeded\",\"resets_at\":\"2026-12-30T05:00:00Z\"}}"},"message":"Rate limit exceeded"}}
