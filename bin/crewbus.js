@@ -49,7 +49,8 @@ import { CLIENT_TLS, SYNC_LWW, cleanSyncRel, clientInsecureFromArgs, crewSurvey,
 import { devicePath, isLoopbackHost, newDeviceCred, newPairToken, pairingPath, parseDeviceCred, readDevice, readRelayState, relaySecretFromArgs, remoteSpawn, requireRelayClientCert, requireRelaySecret, requireScope, tryAcquireFence, verifyOidcJwt, writeRelayState, relayStatePath, bearerFromReq, getOidcConfig, getOidcJwks, b64urlDecode, b64urlJson, jwsRawToDer, oidcGetJson, OIDC_SKEW_SEC, OIDC_JWKS_TTL_MS, OIDC_ALG_HASH, OIDC_EC_SIZE, deviceFromReq } from "./lib/relay.js";
 import { assertGitCheckout, bootRespawnedWorker, bootWorker, buildOrchestratorPrompt, buildCrewContext, buildRespawnBrief, buildRespawnTarget, buildSpawnPrompt, buildSpawnTarget, formatSpawnCmd, isPidStale, killWorkers, ORCHESTRATOR_NAME, maybeIsolate, opencodeStorageStatus, parseAllowEnv, pidAlive, provisionOrchestrator, provisionBranch, provisionWorktree, readWorkerSession, requireAutoConfirm, resolveOpencodeExe, sandboxPresent, scrubChildEnv, syncWorkerSession, workerStatus, worktreeStamp,
            defaultMaxTurnsFor, ensureBoardCliShim, installCliToUserPath, parseModelList, modelForIndex,
-           modelListErrors, MODEL_NAME_MAX } from "./lib/spawn.js";
+           modelListErrors, MODEL_NAME_MAX, parseReasoningList, reasoningForIndex,
+           reasoningListErrors, reasoningTargetError, REASONING_NAME_MAX } from "./lib/spawn.js";
 import { appendChainRecord, auditHmacKey, boardTotalBytes, chainFilePath, countChannels, dirSize, doExportToFile, enforceAgentQuota, enforceBytesQuota, enforceChannelQuota, holdActive, holdDocPath, holdRefusal, parseQuotaBytes, parseQuotaCount, readBackupInner, readBoardQuotas, readChainRecords, readHold, readSnapshotSchedule, resolveBackupKeyMaterial, setAuditForward, snapshotStamp, startAuditForwarder, verifyChainRecords, collectBoardFiles, encryptBackupPayload, decryptBackupPayload, rawKeyFromMaterial, deriveBackupKey, toAuditExport, spoolAuditEvent, postAuditEvent, auditSpoolDir, drainAuditSpool, enqueueAuditForward, signAuditRecord, chainRecordHash, AUDIT_FORWARD_URL, AUDIT_FORWARD_KEY } from "./lib/export.js";
 import { ackedIds, checkSendRateLimit, deliverDMs, enforceMaxChars, filterDigest, findDuplicateSend, findMessageById, heartbeat, isVerified, loadManifest, manifestPath, msgTimeMs, parseRecipients, printDigest, printMsg, readDMs, readVisible, recordBroadcastManifest, requireFanoutConfirm, resolveFwdDepth, runVerifier, verifyMessageSig, isHigh, signMessage, untrustedEnvelope, relTime, rateFilePath, broadcastTargets, readBroadcastsFor, formatTo, msgHeader, readAckMarker, splitCommand, readRecipientsFile } from "./lib/mail.js";
 import { batchReplyIds, collectBatch, contributingGroups, expandGroups, expandGroupsOrFail, gatherTelemetry, groupTelemetryData, heuristicSenderType, readGroup, ensureGroupCreatedAt, readResultRecord, writeResultRecord, findFirstVerifiedReply } from "./lib/groups.js";
@@ -3353,6 +3354,36 @@ function cmdSpawn(args) {
     orchestratorModel = v;
   }
   const coordModel = orchestratorModel !== undefined ? orchestratorModel : models[0];
+  // Per-worker reasoning: `--reasoning a,b,c` cycles by worker order; unset
+  // emits no reasoning flag/setting at all so harness defaults apply.
+  const reasoningRaw = getFlag(args, "--reasoning");
+  const reasonings = parseReasoningList(reasoningRaw);
+  if (reasoningRaw !== undefined && String(reasoningRaw).trim() !== "" && reasonings.length === 0) {
+    fail("invalid --reasoning (empty after splitting on commas)");
+  }
+  {
+    const reasoningErr = reasoningListErrors(reasonings)[0];
+    if (reasoningErr) fail(reasoningErr);
+  }
+  const orchestratorReasoningRaw = getFlag(args, "--orchestrator-reasoning");
+  let orchestratorReasoning;
+  if (orchestratorReasoningRaw !== undefined) {
+    const v = String(orchestratorReasoningRaw).trim();
+    if (!v) fail("--orchestrator-reasoning must not be empty");
+    if (v.includes(",")) fail("--orchestrator-reasoning takes one reasoning level (not a comma list)");
+    if (v.length > REASONING_NAME_MAX) fail(`reasoning level too long (max ${REASONING_NAME_MAX} chars)`);
+    orchestratorReasoning = v;
+  }
+  const coordReasoning = orchestratorReasoning !== undefined ? orchestratorReasoning : reasonings[0];
+  for (let i = 0; i < recipients.length; i++) {
+    const driver = harnesses[i % harnesses.length];
+    const comboErr = reasoningTargetError(driver, reasoningForIndex(reasonings, i), modelForIndex(models, i));
+    if (comboErr) fail(comboErr);
+  }
+  {
+    const comboErr = reasoningTargetError(harnesses[0], coordReasoning, coordModel);
+    if (comboErr) fail(comboErr);
+  }
   const auto = args.includes("--auto");
   requireAutoConfirm(args);
   const dry = args.includes("--dry-run");
@@ -3430,7 +3461,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
   const at = new Date().toISOString();
   const logDir = path.join(d.root, "logs");
   if (!dry) fs.mkdirSync(logDir, { recursive: true });
-  const spawnOpts = { harness, model: models[0], models, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
+  const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
   if (dry) {
     // Preview only: nothing touches the board (ids below are illustrative).
     const previewBatch = !revive && recipients.length > 1 ? newId("batch") : undefined;
@@ -3438,7 +3469,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
       recipients.forEach((to, i) => {
         const driver = harnesses[i % harnesses.length];
         const itemMaxTurns = maxTurnsNum !== undefined ? maxTurnsNum : ((driver === "claude" || driver === "grok" || driver === "qwen") ? 50 : undefined);
-        const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined };
+        const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined };
         const previewPrompt = buildSpawnPrompt({ name: to, orchestrator: orchestratorTarget, subject, body: body.trim(), replyId: previewBatch || "msg-<id>", rev, cwd, root, crew: crewFor(to, orchestratorTarget), workbench: wbFor(to) });
         const t = buildSpawnTarget({ ...itemSpawnOpts, name: to, promptPath: `<logs>/${to}-<stamp>.prompt.md`, prompt: previewPrompt });
         const wtNote = worktreePrefix !== undefined ? ` worktree ../${to}-<stamp> (branch ${worktreePrefix}/${to}-<stamp>)` : branchPrefix !== undefined ? ` branch ${branchPrefix}/${to}-<stamp>` : "";
@@ -3461,7 +3492,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
           workers: revive ? [] : recipients.map((name, i) => ({ name, id: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", harness: harnesses[i % harnesses.length] })),
           crew: crewFor(recipients[0], orchestratorTarget), cwd, root, auto, workbench: wbFor(recipients[0]),
         });
-        console.log(`--- orchestrator ---\nwould spawn ${ORCHESTRATOR_NAME} [${harnesses[0]}]${coordModel ? ` model ${coordModel}` : ""} (persistent — owns this crew) cwd ${cwd} [board ${d.root}]`);
+        console.log(`--- orchestrator ---\nwould spawn ${ORCHESTRATOR_NAME} [${harnesses[0]}]${coordModel ? ` model ${coordModel}` : ""}${coordReasoning ? ` reasoning ${coordReasoning}` : ""} (persistent — owns this crew) cwd ${cwd} [board ${d.root}]`);
         console.log(`--- orchestrator prompt (preview) ---\n${coordPreview}`);
       }
     }
@@ -3476,7 +3507,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
     res = deliverDMs(d, { from, recipients, body: body.trim(), subject, replyTo, priority, senderType, fwd, rev, at, forceBroadcast: false, forceDirect: true, needsBy });
     if (res.mode !== "direct") fail("spawn: internal error — expected direct delivery");
   }
-  appendChainRecord(d, from, "spawn", { to: recipients.slice(), harness, harnesses, auto, cwd, isolate: isolateInfo.isolated || false, budgetTokens, budgetMinutes, deadlineAt, ...(revive ? { revive: true } : {}) });
+  appendChainRecord(d, from, "spawn", { to: recipients.slice(), harness, harnesses, model: models[0], models, reasoning: reasonings[0], reasonings, auto, cwd, isolate: isolateInfo.isolated || false, budgetTokens, budgetMinutes, deadlineAt, ...(revive ? { revive: true } : {}) });
   if (!revive) {
   let chanMirrorNote = "";
   if (alsoChannel) {
@@ -3489,7 +3520,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
     const { to, id } = res.items[i];
     const driver = harnesses[i % harnesses.length];
     const itemMaxTurns = maxTurnsNum !== undefined ? maxTurnsNum : ((driver === "claude" || driver === "grok" || driver === "qwen") ? 50 : undefined);
-    const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined };
+    const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined };
     try {
       // Per-worker isolation: provisioned after the brief lands, so a git
       // failure reads like a boot failure (brief still waits on the board).
@@ -3524,14 +3555,14 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
   {
     const coordHarness = harnesses[0] || "opencode";
     const provision = provisionOrchestrator(d, {
-      spawnOpts: { ...spawnOpts, harness: coordHarness, model: coordModel, maxTurns: undefined, allowTools: undefined },
+      spawnOpts: { ...spawnOpts, harness: coordHarness, model: coordModel, reasoning: coordReasoning, maxTurns: undefined, allowTools: undefined },
       subject, body: body.trim(), rev, logDir,
       workers: res ? res.items.map((it, i) => ({ name: it.to, id: it.id, harness: harnesses[i % harnesses.length] })) : [],
       batch: res ? res.batch : undefined, crew: crewFor(recipients[0], orchestratorTarget), workbench: wbFor(recipients[0]), auto,
       budgetTokens: orchestratorBudgetTokens, budgetMinutes: orchestratorBudgetMinutes,
     });
     if (provision.action === "created" && provision.pid) {
-      console.log(`orchestrator provisioned: lane '${provision.orchestratorName}' (owns this crew), pid ${provision.pid} (persistent, ${coordHarness}${coordModel ? `, model ${coordModel}` : ""}) log ${provision.logPath} [board ${d.root}]`);
+      console.log(`orchestrator provisioned: lane '${provision.orchestratorName}' (owns this crew), pid ${provision.pid} (persistent, ${coordHarness}${coordModel ? `, model ${coordModel}` : ""}${coordReasoning ? `, reasoning ${coordReasoning}` : ""}) log ${provision.logPath} [board ${d.root}]`);
       if (provision.token) console.log(`orchestrator token (set CREWBUS_TOKEN=${provision.token} to act as '${provision.orchestratorName}'): also saved to logs/${provision.orchestratorName}.token`);
     } else if (provision.action === "created") {
       console.log(`orchestrator provisioned with a caveat: ${provision.reason} [board ${d.root}]`);
@@ -3556,23 +3587,25 @@ function printLaunchDryRun(v, args, from, root, asJson, cmdOpt) {
     : Array.from({ length: p.count }, (_, i) => `${p.prefix || "w"}-${i + 1}`);
   const harnesses = Array.isArray(p.harnesses) && p.harnesses.length > 0 ? p.harnesses : [p.harness || "opencode"];
   const models = Array.isArray(p.models) ? p.models : parseModelList(p.model);
+  const reasonings = Array.isArray(p.reasonings) ? p.reasonings : parseReasoningList(p.reasoning);
   const rev = gitRevForBoard(root);
   const rows = names.map((to, i) => {
     const driver = harnesses[i % harnesses.length];
     const previewPrompt = buildSpawnPrompt({ name: to, from, subject: p.subject, body: p.body.trim(), replyId: "msg-<id>", rev, cwd: getFlag(args, "--cwd") || process.cwd(), root });
     const t = buildSpawnTarget({
-      harness: driver, cmd: cmdOpt, model: modelForIndex(models, i),
+      harness: driver, cmd: cmdOpt, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i),
       auto: p.permission === "auto" || p.permission === "full" ? true : undefined,
-      maxTurns: p.maxTurns, allowTools: p.allowTools, cwd: getFlag(args, "--cwd") || process.cwd(),
+      maxTurns: p.maxTurns, allowTools: p.allowTools, cwd: getFlag(args, "--cwd") || process.cwd(), root,
       name: to, promptPath: path.join("<board>", "logs", `${to}-<stamp>.prompt.md`), prompt: previewPrompt,
     });
-    return { to, harness: driver, command: formatSpawnCmd(t), resume: launchDrivers().find((x) => x.driver === driver)?.resume !== false };
+    return { to, harness: driver, command: formatSpawnCmd(t), reasoning: reasoningForIndex(reasonings, i), resume: launchDrivers().find((x) => x.driver === driver)?.resume !== false };
   });
   if (asJson) console.log(JSON.stringify({ ok: true, dryRun: true, plan: p, warnings: v.warnings, commands: rows }, null, 2));
   else {
     console.log(`launch dry-run: ${harnesses.join(",")} x${rows.length} [board ${root}]`);
     for (const r of rows) console.log(`  ${r.to} [${r.harness}]: ${r.command}`);
     if (p.orchestratorModel) console.log(`  orchestrator model: ${p.orchestratorModel}`);
+    if (p.orchestratorReasoning) console.log(`  orchestrator reasoning: ${p.orchestratorReasoning}`);
     if (p.permission === "full") console.log("  (permission full: unattended + isolate recommended)");
   }
   return rows;
@@ -3663,6 +3696,8 @@ async function cmdLaunch(args) {
     priority: getFlag(args, "--priority"),
     model: getFlag(args, "--model"),
     orchestratorModel: getFlag(args, "--orchestrator-model"),
+    reasoning: getFlag(args, "--reasoning"),
+    orchestratorReasoning: getFlag(args, "--orchestrator-reasoning"),
     maxTurns: getFlag(args, "--max-turns"),
     allowTools: getFlag(args, "--allow-tools"),
     permission: getFlag(args, "--permission"),
@@ -3736,7 +3771,7 @@ async function cmdLaunch(args) {
   const fwd = ["--harness", v.plan.harness, "--body", v.plan.body];
   if (v.plan.to) fwd.push("--to", v.plan.to);
   else fwd.push("--count", String(v.plan.count), "--prefix", v.plan.prefix || "w");
-  for (const [flag, val] of [["--subject", v.plan.subject], ["--priority", v.plan.priority], ["--model", v.plan.model], ["--orchestrator-model", v.plan.orchestratorModel], ["--max-turns", v.plan.maxTurns], ["--allow-tools", v.plan.allowTools], ["--cmd", cmdOpt.value], ["--cwd", getFlag(args, "--cwd")], ["--worktree", v.plan.worktree], ["--branch", v.plan.branch], ["--budget-tokens", v.plan.budgetTokens], ["--budget-minutes", v.plan.budgetMinutes], ["--timeout", v.plan.timeout], ["--sender-type", getFlag(args, "--sender-type")]]) {
+  for (const [flag, val] of [["--subject", v.plan.subject], ["--priority", v.plan.priority], ["--model", v.plan.model], ["--orchestrator-model", v.plan.orchestratorModel], ["--reasoning", v.plan.reasoning], ["--orchestrator-reasoning", v.plan.orchestratorReasoning], ["--max-turns", v.plan.maxTurns], ["--allow-tools", v.plan.allowTools], ["--cmd", cmdOpt.value], ["--cwd", getFlag(args, "--cwd")], ["--worktree", v.plan.worktree], ["--branch", v.plan.branch], ["--budget-tokens", v.plan.budgetTokens], ["--budget-minutes", v.plan.budgetMinutes], ["--timeout", v.plan.timeout], ["--sender-type", getFlag(args, "--sender-type")]]) {
     if (val !== undefined) fwd.push(flag, String(val));
   }
   if (v.plan.isolate) fwd.push("--isolate");
@@ -3871,7 +3906,7 @@ async function cmdRespawn(args) {
   const briefId = prev.briefId || rec.briefId;
   if (!briefId) fail(`no brief id on record for "${name}" — re-boot fresh with spawn --to ${name}`);
   const cwd = getFlag(args, "--cwd") ? path.resolve(getFlag(args, "--cwd")) : (prev.cwd || path.dirname(root));
-  const spawnOpts = { harness, model: prev.model, maxTurns: prev.maxTurns, auto: !!prev.auto, allowTools: prev.allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
+  const spawnOpts = { harness, model: prev.model, reasoning: prev.reasoning, maxTurns: prev.maxTurns, auto: !!prev.auto, allowTools: prev.allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
   const attempt = ((prev.respawnCount) || 0) + 1;
   // Recycled-pid records read dead for respawn gating too (C2): a live pid
   // that postdates the spawn belongs to an unrelated process.
@@ -5655,6 +5690,7 @@ async function cmdCrew(args) {
     cmd: getFlag(rest, "--cmd"),
     cwd: getFlag(rest, "--cwd"),
     model: getFlag(rest, "--model"),
+    reasoning: getFlag(rest, "--reasoning"),
     maxTurns: getFlag(rest, "--max-turns") === undefined ? undefined : Number(getFlag(rest, "--max-turns")),
     allowTools: getFlag(rest, "--allow-tools"),
     auto: rest.includes("--auto") || undefined,
@@ -6350,7 +6386,18 @@ async function cmdServe(args) {
               if (a && typeof a === "object") a._authMethod = req.oidc ? "oidc" : "secret";
               // Permission ladder → remoteSpawn shape (auto/full need --auto
               // semantics + danger confirm; full additionally wants isolation).
-              const mapped = { ...(a || {}), harness: v.plan.harness, harnesses: v.plan.harnesses, model: v.plan.model, body: v.plan.body };
+              const mapped = {
+                ...(a || {}),
+                harness: v.plan.harness,
+                harnesses: v.plan.harnesses,
+                model: v.plan.model,
+                models: v.plan.models,
+                reasoning: v.plan.reasoning,
+                reasonings: v.plan.reasonings,
+                body: v.plan.body,
+              };
+              if (v.plan.orchestratorModel !== undefined) mapped.orchestratorModel = v.plan.orchestratorModel;
+              if (v.plan.orchestratorReasoning !== undefined) mapped.orchestratorReasoning = v.plan.orchestratorReasoning;
               if (v.plan.to) {
                 mapped.to = v.plan.to;
                 delete mapped.count;
@@ -7295,7 +7342,7 @@ Messaging (primitive — just a tool call, whenever you want):
     (recover mail a dead watcher consumed: clears delivered markers and
      rewinds the cursor so the next poll/push treats it as fresh;
      use after re-registering with the live session)
-    crewbus spawn --body "..." [--count <n> [--prefix <p>] | --to <workers> | --to-group <g> | --to-file <path>] [--subject "..."] [--reply <msg-id>] [--priority high|normal] [--needs-by 30m] [--harness opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek] [--cmd "..."] [--cwd <dir>] [--worktree <branch-prefix> | --branch <branch-prefix>] [--oneshot | --persistent] [--model <m[,m2,...]>] [--orchestrator-model <m>] [--max-turns <n>] [--allow-tools "..."] [--max-spawn <n>] [--auto --i-understand-danger] [--isolate] [--budget-tokens N] [--budget-minutes M] [--orchestrator-budget-tokens N] [--orchestrator-budget-minutes M] [--timeout 10m] [--keep-env] [--allow-env ANTHROPIC_,GITHUB_] [--workdir-root <dir>] [--also-channel] [--sender-type human|orchestrator|peer] [--dry-run]
+    crewbus spawn --body "..." [--count <n> [--prefix <p>] | --to <workers> | --to-group <g> | --to-file <path>] [--subject "..."] [--reply <msg-id>] [--priority high|normal] [--needs-by 30m] [--harness opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek] [--cmd "..."] [--cwd <dir>] [--worktree <branch-prefix> | --branch <branch-prefix>] [--oneshot | --persistent] [--model <m[,m2,...]>] [--orchestrator-model <m>] [--reasoning <r[,r2,...]>] [--orchestrator-reasoning <r>] [--max-turns <n>] [--allow-tools "..."] [--max-spawn <n>] [--auto --i-understand-danger] [--isolate] [--budget-tokens N] [--budget-minutes M] [--orchestrator-budget-tokens N] [--orchestrator-budget-minutes M] [--timeout 10m] [--keep-env] [--allow-env ANTHROPIC_,GITHUB_] [--workdir-root <dir>] [--also-channel] [--sender-type human|orchestrator|peer] [--dry-run]
    (--budget-* cap the WORKERS; --orchestrator-budget-* cap the auto-provisioned coordinator lane — same semantics, e.g. a 400k-token orchestrator that posts its aggregate and exits. Unset = persistent orchestrator (default). A standing coordinator keeps its boot-time budget; the flags cannot change it mid-flight.)
    (workers boot with cloud/AI credential vars scrubbed from their environment by default (the orchestrator's keys never leak into briefs); pass --keep-env to inherit everything or --allow-env <prefix,...> to keep listed names. CREWBUS_TOKEN is never inherited — workers claim their own identity.)
     (brief N workers AND boot them detached: the DM lands first so the brief
@@ -7321,6 +7368,15 @@ Messaging (primitive — just a tool call, whenever you want):
      worker can run a different model; the orchestrator lane uses the first.
      --orchestrator-model <m> overrides the coordinator lane's model when it
      is provisioned (a standing coordinator keeps its boot-time model).
+     --reasoning takes one reasoning level (applies to every worker) or a
+     comma list (a,b,c) applied in worker order and cycled like --model;
+     unset omits every reasoning flag/setting so harness defaults apply.
+     --orchestrator-reasoning <r> overrides the coordinator lane's reasoning
+     when provisioned (a standing coordinator keeps its boot-time reasoning).
+     Harness mapping: claude/antigravity --effort, grok --reasoning-effort,
+     codex exec --effort, cursor model[effort=...], opencode v2
+     model#variant / v1 --variant, qwen settings model.reasoningEffort,
+     deepseek overlay reasoningEffort.
      --auto maps to each harness's
      unattended mode (dangerous); --dry-run prints the exact command without
      touching the board. --count 0 is the ORCHESTRATOR REVIVE path: boots nothing
@@ -7382,12 +7438,14 @@ Messaging (primitive — just a tool call, whenever you want):
      Surviving markers are kept, so nothing replays. Pruned ids leave
      tombstones/ entries replicated via sync so deletes don't return.
      Refused while a legal hold is active — see hold.)
-  crewbus pool --from <you> --count N --pool-size S --body "..." [--harness opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek] [--prefix p] [--queue a,b] [--model <m[,m2,...]>] [--orchestrator-model <m>] [--max-turns <n>] [--allow-tools "..."] [--auto] [--subject "..."] [--cwd <dir>] [--keep-env] [--allow-env ...] [--json]
+  crewbus pool --from <you> --count N --pool-size S --body "..." [--harness opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek] [--prefix p] [--queue a,b] [--model <m[,m2,...]>] [--orchestrator-model <m>] [--reasoning <r[,r2,...]>] [--orchestrator-reasoning <r>] [--max-turns <n>] [--allow-tools "..."] [--auto] [--subject "..."] [--cwd <dir>] [--keep-env] [--allow-env ...] [--json]
     (lean async runner: brief N workers but boot at most S concurrently,
      watch exits and auto-replace until N total. Queue backpressure refuses
      when pending > 4*poolSize. State in pool-state/<id>.json, token-checked;
      workers appear in spawn-status --all --json. --max-turns defaults to 50
-     for claude/grok/qwen when unspecified.)
+     for claude/grok/qwen when unspecified. --model and --reasoning cycle per
+     queue position; unset omits harness defaults. --orchestrator-model /
+     --orchestrator-reasoning provision the coordinator lane only when passed.)
   crewbus pool-status [--json]
   crewbus pool-resume --id <pool-id> --from <you> [--cwd <dir>] [--json]
     (re-attach supervision after the supervisor died (restart, shutdown,
@@ -7477,7 +7535,7 @@ Messaging (primitive — just a tool call, whenever you want):
     (per-device pairing: pair mints a single-use TTL'd token; the device swaps it once via sync --pair-token for a long-lived credential used as --device/CREWBUS_DEVICE instead of the shared --secret. pairing/ + devices/ stay on the relay — never synced, never exported.)
   crewbus crew survey --relays <url1,url2> [--json]
     (fleet placement view: role, weight, live workers, lag per relay.)
-  crewbus crew dispatch --from <you> --relays <url1,url2> [--weights <w1,w2>] [--relay-auth <url=cred>...] --count N [--prefix p] [--harness ...] --body "..." [--dry-run] [--json]
+  crewbus crew dispatch --from <you> --relays <url1,url2> [--weights <w1,w2>] [--relay-auth <url=cred>...] --count N [--prefix p] [--harness ...] [--model <m[,m2,...]>] [--reasoning <r[,r2,...]>] --body "..." [--dry-run] [--json]
     (weighted elastic crew across reachable primaries (largest remainder); standbys and unreachable relays skip loudly. --relay-auth takes per-relay creds (abd-… or shared secret); bare --secret/--device apply to all. Needs your token: boots land under your identity on each relay.)
   crewbus sync --with http(s)://peer:port [--once] [--interval <sec>] [--dry-run] [--secret <s>] [--device <abd-cred>] [--pair-token <abp-...> [--pair-label <l>]] [--insecure] [--mtls-cert <pem> --mtls-key <pem>] [--bearer <jwt>]
     (peer sync, both directions: message files union by id (immutable, no
@@ -7491,7 +7549,7 @@ Messaging (primitive — just a tool call, whenever you want):
      capabilities[] negotiated (mixed-version peers degrade with warnings).)
   crewbus doctor [--harness <list>] [--board <path>]
 
-  crewbus launch --harness <driver> (--body "..." | --body-file <path>) [--to <a,b> | --count N [--prefix p]] [--subject ...] [--priority high|normal] [--model <m[,m2,...]>] [--orchestrator-model <m>] [--max-turns <n>] [--allow-tools "..."] [--permission supervised|autoEdits|auto|full] [--isolate] [--worktree <prefix>|--branch <prefix>] [--oneshot|--persistent] [--budget-tokens N] [--budget-minutes M] [--timeout 10m] [--cmd "..."] [--cwd <dir>] [--sender-type ...] [--dry-run] [--yes] [--i-understand-danger] [--json]
+  crewbus launch --harness <driver> (--body "..." | --body-file <path>) [--to <a,b> | --count N [--prefix p]] [--subject ...] [--priority high|normal] [--model <m[,m2,...]>] [--orchestrator-model <m>] [--reasoning <r[,r2,...]>] [--orchestrator-reasoning <r>] [--max-turns <n>] [--allow-tools "..."] [--permission supervised|autoEdits|auto|full] [--isolate] [--worktree <prefix>|--branch <prefix>] [--oneshot|--persistent] [--budget-tokens N] [--budget-minutes M] [--timeout 10m] [--cmd "..."] [--cwd <dir>] [--sender-type ...] [--dry-run] [--yes] [--i-understand-danger] [--json]
     (control-plane launch: validates the plan against packages/contracts
      (permission full needs --i-understand-danger); --dry-run prints the
      exact spawn commands via formatSpawnCmd without booting; otherwise
@@ -7965,6 +8023,37 @@ async function cmdPool(args) {
     if (v.length > MODEL_NAME_MAX) fail(`model name too long (max ${MODEL_NAME_MAX} chars)`);
     orchestratorModel = v;
   }
+  // Per-worker reasoning levels cycle by queue order, same as spawn/launch.
+  // Unset omits every reasoning flag/setting so harness defaults apply.
+  const reasoningRaw = getFlag(args, "--reasoning");
+  const reasonings = parseReasoningList(reasoningRaw);
+  if (reasoningRaw !== undefined && String(reasoningRaw).trim() !== "" && reasonings.length === 0) {
+    fail("invalid --reasoning (empty after splitting on commas)");
+  }
+  {
+    const reasoningErr = reasoningListErrors(reasonings)[0];
+    if (reasoningErr) fail(reasoningErr);
+  }
+  const orchestratorReasoningRaw = getFlag(args, "--orchestrator-reasoning");
+  let orchestratorReasoning;
+  if (orchestratorReasoningRaw !== undefined) {
+    const v = String(orchestratorReasoningRaw).trim();
+    if (!v) fail("--orchestrator-reasoning must not be empty");
+    if (v.includes(",")) fail("--orchestrator-reasoning takes one reasoning level (not a comma list)");
+    if (v.length > REASONING_NAME_MAX) fail(`reasoning level too long (max ${REASONING_NAME_MAX} chars)`);
+    orchestratorReasoning = v;
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const comboErr = reasoningTargetError(harness, reasoningForIndex(reasonings, i), modelForIndex(models, i));
+    if (comboErr) fail(comboErr);
+  }
+  const provisionCoord = orchestratorModel !== undefined || orchestratorReasoning !== undefined;
+  const coordModel = orchestratorModel !== undefined ? orchestratorModel : models[0];
+  const coordReasoning = orchestratorReasoning !== undefined ? orchestratorReasoning : reasonings[0];
+  if (provisionCoord) {
+    const comboErr = reasoningTargetError(harness, coordReasoning, coordModel);
+    if (comboErr) fail(comboErr);
+  }
   const auto = args.includes("--auto");
   const subject = cleanSubject(getFlag(args, "--subject"));
   const cwd = path.resolve(getFlag(args, "--cwd") || path.dirname(root));
@@ -7976,11 +8065,11 @@ async function cmdPool(args) {
   fs.mkdirSync(logDir, { recursive: true });
   const poolId = newId("pool");
   const statePath = path.join(d.root, "pool-state", `${poolId}.json`);
-  const spawnOpts = { harness, model: models[0], models, auto, maxTurns: maxTurnsNum, allowTools: getFlag(args, "--allow-tools"), cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
+  const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools: getFlag(args, "--allow-tools"), cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
   // Resumable state: queue/cursor/idByName let a later `pool resume` pick up
   // supervision; spawnOpts/body/subject/rev reproduce relaunches exactly.
   // `pending` stays a frozen full-queue snapshot for old readers.
-  const state = { id: poolId, from, total: queue.length, poolSize, harness, createdAt: at, launched: 0, done: 0, active: {}, pending: queue.slice(), results: [], body: body.trim(), subject, queue: queue.slice(), cursor: 0, idByName: {}, spawnOpts: { harness, model: models[0], models, auto, maxTurns: maxTurnsNum, allowTools: getFlag(args, "--allow-tools"), cwd }, rev };
+  const state = { id: poolId, from, total: queue.length, poolSize, harness, createdAt: at, launched: 0, done: 0, active: {}, pending: queue.slice(), results: [], body: body.trim(), subject, queue: queue.slice(), cursor: 0, idByName: {}, spawnOpts: { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools: getFlag(args, "--allow-tools"), cwd }, rev };
   const saveState = () => {
     try {
       const { v, hlc } = stampSyncDoc(null);
@@ -7994,21 +8083,22 @@ async function cmdPool(args) {
   const idByName = new Map(res.items.map((s) => [s.to, s.id]));
   state.idByName = Object.fromEntries(idByName);
   saveState();
-  // Optional coordinator lane (only when --orchestrator-model is given, so
-  // default pool behavior stays worker-only). A standing coordinator is
-  // reused with its boot-time model, exactly like spawn/launch.
-  if (orchestratorModel !== undefined) {
+  // Optional coordinator lane (only when --orchestrator-model or
+  // --orchestrator-reasoning is given, so default pool behavior stays
+  // worker-only). A standing coordinator is reused with its boot-time
+  // model/reasoning, exactly like spawn/launch.
+  if (provisionCoord) {
     try {
       const provision = provisionOrchestrator(d, {
-        spawnOpts: { ...spawnOpts, harness, model: orchestratorModel, maxTurns: undefined, allowTools: undefined },
+        spawnOpts: { ...spawnOpts, harness, model: coordModel, reasoning: coordReasoning, maxTurns: undefined, allowTools: undefined },
         subject, body: body.trim(), rev, logDir,
         workers: queue.map((name) => ({ name, id: idByName.get(name), harness })),
         batch: res.batch, auto,
       });
       if (provision.action === "created" && provision.pid) {
-        console.log(`pool ${poolId}: orchestrator provisioned pid ${provision.pid} (persistent, ${harness}, model ${orchestratorModel}) [board ${d.root}]`);
+        console.log(`pool ${poolId}: orchestrator provisioned pid ${provision.pid} (persistent, ${harness}${coordModel ? `, model ${coordModel}` : ""}${coordReasoning ? `, reasoning ${coordReasoning}` : ""}) [board ${d.root}]`);
       } else if (provision.action === "reused") {
-        console.log(`pool ${poolId}: orchestrator reused (standing) — --orchestrator-model applies only to a fresh provision [board ${d.root}]`);
+        console.log(`pool ${poolId}: orchestrator reused (standing) — --orchestrator-model/--orchestrator-reasoning apply only to a fresh provision [board ${d.root}]`);
       } else {
         console.log(`pool ${poolId}: orchestrator NOT provisioned: ${provision.reason || provision.action} [board ${d.root}]`);
       }
@@ -8018,7 +8108,8 @@ async function cmdPool(args) {
   }
   const launchOne = (name) => {
     try {
-      const itemOpts = models.length ? { ...spawnOpts, model: modelForIndex(models, queue.indexOf(name)) } : spawnOpts;
+      const idx = queue.indexOf(name);
+      const itemOpts = { ...spawnOpts, model: modelForIndex(models, idx), reasoning: reasoningForIndex(reasonings, idx) };
       const r = bootWorker(d, itemOpts, { to: name, id: idByName.get(name), from, subject, body: body.trim(), rev, logDir });
       state.active[name] = r.pid;
       state.launched++;
@@ -8122,10 +8213,20 @@ async function cmdPoolResume(args) {
   if ((state.spawnOpts.auto || false) && !args.includes("--auto")) fail(`pool ${poolId} runs --auto (fully-unattended) — pass --auto to confirm resumed launches carry the same danger (see docs/ISOLATION.md)`);
   if (args.includes("--auto")) requireAutoConfirm(args);
   const cwd = getFlag(args, "--cwd") ? path.resolve(getFlag(args, "--cwd")) : (state.spawnOpts.cwd || path.dirname(root));
-  // Old pool state stored a single model; new state stores the list. Either
-  // way, resolve per worker by queue position (same as the fresh pool run).
+  // Old pool state stored a single model/reasoning; new state stores the
+  // lists. Either way, resolve per worker by queue position (same as the
+  // fresh pool run).
   const models = parseModelList(state.spawnOpts.models !== undefined ? state.spawnOpts.models : state.spawnOpts.model);
-  const spawnOpts = { ...state.spawnOpts, model: models[0], models, cwd, root: d.root, prompt: null };
+  const modelErr = modelListErrors(models)[0];
+  if (modelErr) fail(modelErr);
+  const reasonings = parseReasoningList(state.spawnOpts.reasonings !== undefined ? state.spawnOpts.reasonings : state.spawnOpts.reasoning);
+  const reasoningErr = reasoningListErrors(reasonings)[0];
+  if (reasoningErr) fail(reasoningErr);
+  for (let i = 0; i < state.queue.length; i++) {
+    const comboErr = reasoningTargetError(state.harness || state.spawnOpts.harness, reasoningForIndex(reasonings, i), modelForIndex(models, i));
+    if (comboErr) fail(comboErr);
+  }
+  const spawnOpts = { ...state.spawnOpts, model: models[0], models, reasoning: reasonings[0], reasonings, cwd, root: d.root, prompt: null };
   const logDir = path.join(d.root, "logs");
   fs.mkdirSync(logDir, { recursive: true });
   const scope = `pool/${state.id}`;
@@ -8143,7 +8244,8 @@ async function cmdPoolResume(args) {
   let lastRenew = Date.now();
   const launchOne = (name) => {
     try {
-      const itemOpts = models.length ? { ...spawnOpts, model: modelForIndex(models, state.queue.indexOf(name)) } : spawnOpts;
+      const idx = state.queue.indexOf(name);
+      const itemOpts = { ...spawnOpts, model: modelForIndex(models, idx), reasoning: reasoningForIndex(reasonings, idx) };
       const r = bootWorker(d, itemOpts, { to: name, id: state.idByName[name], from: state.from, subject: state.subject, body: state.body, rev: state.rev, logDir });
       state.active[name] = r.pid;
       state.launched++;

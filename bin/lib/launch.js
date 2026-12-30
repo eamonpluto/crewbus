@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { shellChildSpec, shellChildOptions } from "./kidproc.js";
+import { parseModelList, parseReasoningList, modelForIndex, reasoningForIndex, modelListErrors, reasoningListErrors, reasoningTargetError, REASONING_NAME_MAX, MODEL_NAME_MAX } from "./spawn.js";
 
 export const LAUNCH_PERMISSIONS = ["supervised", "autoEdits", "auto", "full"];
 export const LAUNCH_LIFETIMES = ["oneshot", "persistent"];
@@ -368,19 +369,24 @@ export function validateLaunchPlan(raw) {
   // Per-worker models: "--model a,b,c" (or a models[] array over the RPC)
   // applies a/b/c to workers in order, cycling when there are more workers
   // than models — same semantics as --harness. A single value applies to all.
-  const modelList = Array.isArray(r.models)
-    ? r.models
-    : (r.model === undefined || r.model === null ? [] : String(r.model).split(","));
-  const models = modelList
-    .map((m) => (m === undefined || m === null ? "" : String(m).trim()))
-    .filter(Boolean);
-  if (models.length === 0 && r.model !== undefined && r.model !== null && String(r.model).trim() !== "") {
+  // Top-level commas split; commas inside cursor model[...] params do not.
+  const modelRaw = r.models !== undefined ? r.models : r.model;
+  const models = parseModelList(modelRaw);
+  if (models.length === 0 && typeof modelRaw === "string" && modelRaw.trim() !== "") {
     errors.push("invalid model (empty after splitting on commas)");
   }
-  for (const m of models) {
-    if (m.length > 100) errors.push("model name too long (max 100 chars)");
-  }
+  for (const e of modelListErrors(models)) errors.push(e);
   const model = models.length > 0 ? models.join(",") : undefined;
+
+  // Per-worker reasoning levels mirror model cycling. Unset means harness
+  // default (no flag/settings emitted at all).
+  const reasoningRaw = r.reasonings !== undefined ? r.reasonings : r.reasoning;
+  const reasonings = parseReasoningList(reasoningRaw);
+  if (reasonings.length === 0 && typeof reasoningRaw === "string" && reasoningRaw.trim() !== "") {
+    errors.push("invalid reasoning (empty after splitting on commas)");
+  }
+  for (const e of reasoningListErrors(reasonings)) errors.push(e);
+  const reasoning = reasonings.length > 0 ? reasonings.join(",") : undefined;
 
   // The orchestrator lane is one process, so it takes one model (not a list).
   const orchestratorModelRaw = r.orchestratorModel;
@@ -388,12 +394,35 @@ export function validateLaunchPlan(raw) {
   if (orchestratorModelRaw !== undefined && orchestratorModelRaw !== null && String(orchestratorModelRaw).trim() !== "") {
     orchestratorModel = String(orchestratorModelRaw).trim();
     if (orchestratorModel.includes(",")) errors.push("orchestratorModel takes one model (not a comma list)");
-    if (orchestratorModel.length > 100) errors.push("orchestrator model name too long (max 100 chars)");
+    if (orchestratorModel.length > MODEL_NAME_MAX) errors.push(`orchestrator model name too long (max ${MODEL_NAME_MAX} chars)`);
   }
+  const orchestratorReasoningRaw = r.orchestratorReasoning;
+  let orchestratorReasoning;
+  if (orchestratorReasoningRaw !== undefined && orchestratorReasoningRaw !== null && String(orchestratorReasoningRaw).trim() !== "") {
+    orchestratorReasoning = String(orchestratorReasoningRaw).trim();
+    if (orchestratorReasoning.includes(",")) errors.push("orchestratorReasoning takes one reasoning level (not a comma list)");
+    if (orchestratorReasoning.length > REASONING_NAME_MAX) errors.push(`orchestrator reasoning level too long (max ${REASONING_NAME_MAX} chars)`);
+  }
+
+  const workerCount = r.to !== undefined
+    ? Math.max(1, String(r.to).split(",").map((s) => s.trim()).filter(Boolean).length)
+    : (Number.isInteger(count) && count > 0 ? count : 1);
+  const coordReasoning = orchestratorReasoning !== undefined ? orchestratorReasoning : reasoningForIndex(reasonings, 0);
+  const coordHarness = harnesses[0] || "opencode";
+  const coordModel = orchestratorModel !== undefined ? orchestratorModel : modelForIndex(models, 0);
+  for (let i = 0; i < workerCount; i++) {
+    const h = harnesses.length > 0 ? harnesses[i % harnesses.length] : "opencode";
+    const msg = reasoningTargetError(h, reasoningForIndex(reasonings, i), modelForIndex(models, i));
+    if (msg && !errors.includes(msg)) errors.push(msg);
+  }
+  const coordMsg = reasoningTargetError(coordHarness, coordReasoning, coordModel);
+  if (coordMsg && !errors.includes(coordMsg)) errors.push(coordMsg);
 
   const plan = {
     harness, harnesses: harnesses.length > 0 ? harnesses : ["opencode"],
-    model, models, orchestratorModel, body, count: Number.isInteger(count) && count > 0 ? count : 1,
+    model, models, reasoning, reasonings,
+    orchestratorModel, orchestratorReasoning,
+    body, count: Number.isInteger(count) && count > 0 ? count : 1,
     prefix: r.prefix === undefined ? undefined : String(r.prefix),
     to: r.to === undefined ? undefined : String(r.to),
     subject: r.subject === undefined ? undefined : String(r.subject),

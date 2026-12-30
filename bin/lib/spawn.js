@@ -504,15 +504,43 @@ export function resolveHarnessExe(harness) {
 
 // Per-worker model lists: `--model a,b,c` applies a/b/c to workers in order
 // and cycles when there are more workers than models (same semantics as
-// `--harness`). A single value keeps the old apply-to-all behavior. Model IDs
-// do not contain commas today (provider/model, dashes, dots, colons are all
-// fine), so the comma is the list separator.
+// `--harness`). A single value keeps the old apply-to-all behavior. Commas
+// inside bracketed harness params (cursor: model[context=1m,effort=high])
+// are part of the model id, not list separators. Model IDs themselves do not
+// contain top-level commas, so a top-level comma is the list separator.
 export const MODEL_NAME_MAX = 100;
+export const REASONING_NAME_MAX = 100;
+
+function splitListTopLevel(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (Array.isArray(raw)) return raw;
+  const s = String(raw);
+  const out = [];
+  let buf = "";
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "[") depth++;
+    else if (ch === "]" && depth > 0) depth--;
+    if (ch === "," && depth === 0) {
+      out.push(buf);
+      buf = "";
+    } else {
+      buf += ch;
+    }
+  }
+  out.push(buf);
+  return out;
+}
 
 export function parseModelList(raw) {
-  if (raw === undefined || raw === null) return [];
-  const list = Array.isArray(raw) ? raw : String(raw).split(",");
-  return list
+  return splitListTopLevel(raw)
+    .map((m) => (m === undefined || m === null ? "" : String(m).trim()))
+    .filter(Boolean);
+}
+
+export function parseReasoningList(raw) {
+  return splitListTopLevel(raw)
     .map((m) => (m === undefined || m === null ? "" : String(m).trim()))
     .filter(Boolean);
 }
@@ -523,12 +551,43 @@ export function modelForIndex(models, i) {
   return models[((i % n) + n) % n];
 }
 
+export function reasoningForIndex(reasonings, i) {
+  if (!Array.isArray(reasonings) || reasonings.length === 0) return undefined;
+  const n = reasonings.length;
+  return reasonings[((i % n) + n) % n];
+}
+
 export function modelListErrors(models) {
   const errors = [];
   for (const m of Array.isArray(models) ? models : []) {
     if (String(m).length > MODEL_NAME_MAX) errors.push(`model name too long (max ${MODEL_NAME_MAX} chars)`);
   }
   return errors;
+}
+
+export function reasoningListErrors(reasonings) {
+  const errors = [];
+  for (const r of Array.isArray(reasonings) ? reasonings : []) {
+    if (String(r).length > REASONING_NAME_MAX) errors.push(`reasoning level too long (max ${REASONING_NAME_MAX} chars)`);
+  }
+  return errors;
+}
+
+// Harness mechanisms that cannot take reasoning on their own. Cursor puts
+// effort inside the model's bracketed params; opencode v2 appends #variant to
+// the model (v1 has a standalone --variant, so unknown/v1 passes here).
+export function reasoningTargetError(harness, reasoning, model) {
+  if (!reasoning) return null;
+  if (harness === "cursor" && !model) {
+    return "cursor reasoning requires a model (cursor has no standalone effort flag; effort is set as model[effort=<level>])";
+  }
+  if (harness === "opencode" && !model) {
+    const major = resolveOpencodeMajorVersion();
+    if (major !== null && major >= 2) {
+      return "opencode v2 reasoning requires a model (v2 sets reasoning as model#variant; v1 uses --variant)";
+    }
+  }
+  return null;
 }
 
 function gitCommonDirPath(cwd) {
@@ -576,16 +635,21 @@ export function deepSeekProjectOverlayPath(cwd, root) {
   return null;
 }
 
-export function deepSeekModelOverlayPath(root, model) {
-  if (!root || !model) return null;
-  const hash = crypto.createHash("sha256").update(String(model)).digest("hex").slice(0, 16);
+export function deepSeekModelOverlayPath(root, model, reasoning) {
+  if (!root || (!model && !reasoning)) return null;
+  // Model-only keeps the historical hash/path so existing overlays reuse
+  // cleanly. Adding reasoning salts the hash so same-model/different-reasoning
+  // workers never overwrite each other's patch.
+  const key = reasoning ? (model ? `${model}\n${reasoning}` : `reasoning:${reasoning}`) : String(model);
+  const hash = crypto.createHash("sha256").update(key).digest("hex").slice(0, 16);
   return path.join(root, "logs", "dsh-overlays", `model-${hash}.yml`);
 }
 
-export function writeDeepSeekModelOverlay(root, model) {
-  const file = deepSeekModelOverlayPath(root, model);
+export function writeDeepSeekModelOverlay(root, model, reasoning) {
+  const file = deepSeekModelOverlayPath(root, model, reasoning);
   if (!file) return null;
-  const content = `- id: agent-default-model\n  provider: "deepseek-official"\n  model: ${JSON.stringify(String(model))}\n`;
+  const modelId = model ? String(model) : "deepseek-flash";
+  const content = `- id: agent-default-model\n  config:\n    provider: "deepseek-official"\n    model: ${JSON.stringify(modelId)}\n${reasoning ? `    reasoningEffort: ${JSON.stringify(String(reasoning))}\n` : ""}`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   let cur = null;
   try { cur = fs.readFileSync(file, "utf8"); } catch {}
@@ -593,8 +657,86 @@ export function writeDeepSeekModelOverlay(root, model) {
   return file;
 }
 
-export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // line 4114
+export function qwenSystemSettingsPath(env) {
+  const e = env || process.env;
+  const custom = e.QWEN_CODE_SYSTEM_SETTINGS_PATH;
+  if (custom !== undefined && custom !== null && String(custom).trim() !== "") return String(custom);
+  if (process.platform === "darwin") return "/Library/Application Support/QwenCode/settings.json";
+  if (process.platform === "win32") return "C:\\ProgramData\\qwen-code\\settings.json";
+  return "/etc/qwen-code/settings.json";
+}
+
+export function qwenSystemDefaultsPath(env) {
+  const e = env || process.env;
+  const custom = e.QWEN_CODE_SYSTEM_DEFAULTS_PATH;
+  if (custom !== undefined && custom !== null && String(custom).trim() !== "") return String(custom);
+  return path.join(path.dirname(qwenSystemSettingsPath(e)), "system-defaults.json");
+}
+
+export function qwenReasoningOverlayPath(root, reasoning) {
+  if (!root || reasoning === undefined || reasoning === null || String(reasoning) === "") return null;
+  const hash = crypto.createHash("sha256").update(String(reasoning)).digest("hex").slice(0, 16);
+  return path.join(root, "logs", "qwen-overlays", `reasoning-${hash}.json`);
+}
+
+export function writeQwenReasoningOverlay(root, reasoning, baseEnv) {
+  const file = qwenReasoningOverlayPath(root, reasoning);
+  if (!file) return null;
+  let doc = {};
+  try {
+    const basePath = qwenSystemSettingsPath(baseEnv || process.env);
+    const parsed = JSON.parse(fs.readFileSync(basePath, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) doc = { ...parsed };
+  } catch {}
+  const prevModel = doc.model && typeof doc.model === "object" && !Array.isArray(doc.model) ? doc.model : {};
+  doc.model = { ...prevModel, reasoningEffort: String(reasoning) };
+  const content = JSON.stringify(doc, null, 2) + "\n";
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let cur = null;
+  try { cur = fs.readFileSync(file, "utf8"); } catch {}
+  if (cur !== content) fs.writeFileSync(file, content);
+  return file;
+}
+
+export function applyCursorReasoning(model, reasoning) {
+  const s = String(model);
+  const r = String(reasoning);
+  const open = s.indexOf("[");
+  const close = s.lastIndexOf("]");
+  if (open !== -1 && close > open) {
+    const head = s.slice(0, open);
+    const tail = s.slice(close + 1);
+    const parts = s.slice(open + 1, close).split(",").map((p) => p.trim()).filter(Boolean);
+    const out = [];
+    let replaced = false;
+    for (const part of parts) {
+      const eq = part.indexOf("=");
+      const key = eq === -1 ? "" : part.slice(0, eq).trim().toLowerCase();
+      if (key === "effort") {
+        if (!replaced) {
+          out.push(`effort=${r}`);
+          replaced = true;
+        }
+      } else {
+        out.push(part);
+      }
+    }
+    if (!replaced) out.push(`effort=${r}`);
+    return `${head}[${out.join(",")}]${tail}`;
+  }
+  return `${s}[effort=${r}]`;
+}
+
+function opencodeModelWithReasoning(model, reasoning) {
+  const s = String(model);
+  const hash = s.indexOf("#");
+  return `${hash === -1 ? s : s.slice(0, hash)}#${String(reasoning)}`;
+}
+
+export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // line 4114
   const quoteFree = (s) => String(s).replace(/"/g, "'");
+  const comboErr = reasoningTargetError(harness, reasoning, model);
+  if (comboErr) throw new Error(comboErr);
   if (harness === "opencode") {
     const shortMsg = `you are '${name}': read the attached brief and follow it`;
     const oargs = ["run", "--file", promptPath, "--title", `crewbus:${name}`];
@@ -602,7 +744,8 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     // spawn); v1 still needs it. Unknown version keeps the v1 flag.
     const ocMajor = resolveOpencodeMajorVersion();
     if (ocMajor === null || ocMajor < 2) oargs.push("--dir", cwd);
-    if (model) oargs.push("-m", model);
+    if (model) oargs.push("-m", ocMajor !== null && ocMajor >= 2 && reasoning ? opencodeModelWithReasoning(model, reasoning) : model);
+    if (reasoning && (ocMajor === null || ocMajor < 2)) oargs.push("--variant", reasoning);
     if (auto) oargs.push("--auto");
     // --format json keeps the log machine-readable so the harness session id
     // can be captured from the event stream for later resume (see
@@ -625,6 +768,7 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     const cargs = ["-p", "--output-format", "json", "--allowedTools", allowTools || "Read,Edit,Write,Bash,mcp__crewbus__*"];
     if (sessionId) cargs.push("--session-id", sessionId);
     if (model) cargs.push("--model", model);
+    if (reasoning) cargs.push("--effort", reasoning);
     if (maxTurns !== undefined) cargs.push("--max-turns", String(maxTurns));
     if (auto) cargs.push("--dangerously-skip-permissions");
     return { exe: "claude", args: cargs, shell: true, stdinPath: promptPath };
@@ -646,6 +790,7 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
       cargs.push("-c", 'mcp_servers.crewbus.command="node"', "-c", `mcp_servers.crewbus.args=["${normMcp}"]`);
     }
     if (model) cargs.push("--model", model);
+    if (reasoning) cargs.push("--effort", reasoning);
     if (auto) cargs.push("--dangerously-bypass-approvals-and-sandbox");
     cargs.push(quoteFree(`you are '${name}': read the brief at ${promptPath} and follow it`));
     // Run the resolved real exe with shell:false: the -c values below carry
@@ -663,6 +808,7 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     const gargs = ["--prompt-file", promptPath, "--cwd", cwd, "--output-format", "json", "--permission-mode", auto ? "bypassPermissions" : "auto", "--max-turns", String(maxTurns === undefined ? 50 : maxTurns)];
     if (sessionId) gargs.push("-s", sessionId);
     if (model) gargs.push("-m", model);
+    if (reasoning) gargs.push("--reasoning-effort", reasoning);
     if (auto) gargs.push("--always-approve");
     return { exe: "grok", args: gargs, shell: false };
   }
@@ -673,6 +819,7 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     // --dangerously-skip-permissions bypass (which --auto selects).
     const aargs = ["--print", prompt, "--mode", "accept-edits"];
     if (model) aargs.push("--model", model);
+    if (reasoning) aargs.push("--effort", reasoning);
     if (auto) aargs.push("--dangerously-skip-permissions");
     return { exe: "agy", args: aargs, shell: false };
   }
@@ -684,16 +831,16 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     // would stall a detached worker. The brief travels as a file the worker
     // reads with its own tools (like codex: no --file attach flag exists).
     const cargs = ["-p", "--force", "--trust", "--workspace", cwd];
-    if (model) cargs.push("--model", model);
+    if (model) cargs.push("--model", reasoning ? applyCursorReasoning(model, reasoning) : model);
     if (auto) cargs.push("--yolo");
     cargs.push(quoteFree(`you are '${name}': read the brief at ${promptPath} and follow it`));
     return { exe: "cursor-agent", args: cargs, shell: true };
   }
   if (harness === "qwen") {
-    // qwen is executed via CLI.
-    // --output-format json reports session id.
-    // --session-id pre-assigns session UUID for crash-safe resume.
-    // Positional brief prompt directs worker to read brief file.
+    // qwen is executed via CLI. Reasoning has no standalone flag: it lives in
+    // the harness settings key model.reasoningEffort, injected via the
+    // highest-precedence QWEN_CODE_SYSTEM_SETTINGS_PATH overlay written by
+    // bootWorker; the target carries the env patch so dry-run never writes.
     const qargs = ["--output-format", "json"];
     if (sessionId) qargs.push("--session-id", sessionId);
     if (model) qargs.push("--model", model);
@@ -701,14 +848,22 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
     if (auto) qargs.push("-y", "--approval-mode", "yolo");
     if (allowTools) qargs.push("--allowed-tools", allowTools);
     qargs.push(quoteFree(`you are '${name}': read the brief at ${promptPath} and follow it`));
-    return { exe: "qwen", args: qargs, shell: true, stdinPath: promptPath };
+    let env;
+    if (reasoning) {
+      if (!root) throw new Error("qwen reasoning selection requires a board root");
+      env = {
+        QWEN_CODE_SYSTEM_SETTINGS_PATH: qwenReasoningOverlayPath(root, reasoning),
+        QWEN_CODE_SYSTEM_DEFAULTS_PATH: qwenSystemDefaultsPath(process.env),
+      };
+    }
+    return { exe: "qwen", args: qargs, shell: true, stdinPath: promptPath, ...(env ? { env } : {}) };
   }
   if (harness === "deepseek") {
-    if (model && !root) fail("deepseek model selection requires a board root");
+    if ((model || reasoning) && !root) throw new Error("deepseek model/reasoning selection requires a board root");
     const dargs = ["--profile", "headless"];
     const projectOverlay = deepSeekProjectOverlayPath(cwd, root);
     if (projectOverlay) dargs.push("--patch", projectOverlay);
-    if (model) dargs.push("--patch", deepSeekModelOverlayPath(root, model));
+    if (model || reasoning) dargs.push("--patch", deepSeekModelOverlayPath(root, model, reasoning));
     dargs.push("--json", "--permission-mode", auto ? "danger-full-access" : "workspace-write", "--approval-policy", auto ? "never" : "ask");
     const common = gitCommonDirPath(cwd);
     if (common && cwd && !pathContains(cwd, common)) dargs.push("--add-dir", common);
@@ -725,21 +880,21 @@ export function buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowToo
 // cannot combine with --resume), codex `exec <parent opts> resume <id>`
 // (parent options precede the subcommand), grok `-r`, agy `--conversation`,
 // cursor `--resume`, deepseek `--session-id`. File/stdin plumbing mirrors buildSpawnTarget.
-export function buildRespawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // respawn slice 2
+export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // respawn slice 2
   // No captured session id (the respawn --fresh fallback when a
   // harness id could not be captured): plain fresh boot of the catch-up
   // brief — the same command shape as spawn.
   if (!sessionId) {
-    return buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
+    return buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
   }
   if (harness === "codex") {
-    const base = buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
+    const base = buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
     // Point at the catch-up file (which links the original brief), not the
     // original brief — otherwise the worker never sees the restart context.
     const positional = String(`you are '${name}': read the catch-up brief at ${promptPath} and follow it`).replace(/"/g, "'");
     return { ...base, args: [...base.args.slice(0, -1), "resume", sessionId, positional] };
   }
-  const t = buildSpawnTarget({ harness, cmd, model, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
+  const t = buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt });
   const flag = harness === "opencode" ? ["--session", sessionId]
     : harness === "claude" ? ["--resume", sessionId]
     : harness === "grok" ? ["-r", sessionId]
@@ -778,7 +933,10 @@ export function formatSpawnCmd(t) { // line 4175
     const shown = s.length > 120 ? s.slice(0, 120) + `...<${s.length} chars>` : s;
     return /[\s"]/.test(shown) ? `"${shown.replace(/"/g, '\\"')}"` : shown;
   };
-  return `${t.exe}${t.args.length ? " " + t.args.map(q).join(" ") : ""}${t.stdinPath ? " < brief-file" : ""}`;
+  const envPrefix = t.env
+    ? Object.entries(t.env).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}=${q(v)}`).join(" ") + " "
+    : "";
+  return `${envPrefix}${t.exe}${t.args.length ? " " + t.args.map(q).join(" ") : ""}${t.stdinPath ? " < brief-file" : ""}`;
 }
 
 // Harness session-id capture (respawn prerequisite).
@@ -1340,8 +1498,10 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
       preId = undefined;
     }
   }
-  if (spawnOpts.harness === "deepseek") writeDeepSeekModelOverlay(root, spawnOpts.model);
+  if (spawnOpts.harness === "deepseek" && (spawnOpts.model || spawnOpts.reasoning)) writeDeepSeekModelOverlay(root, spawnOpts.model, spawnOpts.reasoning);
+  if (spawnOpts.harness === "qwen" && spawnOpts.reasoning) writeQwenReasoningOverlay(root, spawnOpts.reasoning);
   const target = buildSpawnTarget({ ...spawnOpts, name: to, promptPath, prompt: finalPrompt, sessionId: preId });
+  if (target.env) Object.assign(childEnv, target.env);
   const { pid } = launchWorkerProcess({ exe: target.exe, args: target.args, shell: target.shell, cwd, env: childEnv, logPath, stdinPath: target.stdinPath });
   touchAgent(d, to, { spawnedPid: pid, spawnedAt: new Date().toISOString(), spawnedBy: from, briefId: id, lastDir: cwd, budgetTokens, budgetMinutes, budgetSince: (budgetTokens !== undefined || budgetMinutes !== undefined) ? new Date().toISOString() : undefined, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, spawnedHarness: cleanHarnessDriver(spawnOpts.harness), spawnedEnvScrubbed: scrub.kept ? 0 : scrub.scrubbed.length });
   // Binding doc for the later respawn step (preassigned id lands here
@@ -1354,7 +1514,8 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
     writeJson(path.join(d.root, "worker-sessions", `${to}.json`), {
       name: to, harness: spawnOpts.harness, spawnedPid: pid,
       spawnedAt: new Date().toISOString(), briefId: id, logPath, promptPath,
-      model: spawnOpts.model, maxTurns: spawnOpts.maxTurns, auto: spawnOpts.auto,
+      model: spawnOpts.model, reasoning: spawnOpts.reasoning,
+      maxTurns: spawnOpts.maxTurns, auto: spawnOpts.auto,
       allowTools: spawnOpts.allowTools, cwd, cmd: spawnOpts.cmd,
       harnessSessionId: preId || undefined,
       idSource: preId ? "preassigned" : undefined,
@@ -1402,8 +1563,10 @@ export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId
   // the interrupted turn instead of starting fresh (no-op when the last
   // turn completed).
   if (harness === "claude") childEnv.CLAUDE_CODE_RESUME_INTERRUPTED_TURN = "1";
-  if (harness === "deepseek") writeDeepSeekModelOverlay(root, spawnOpts.model);
+  if (harness === "deepseek" && (spawnOpts.model || spawnOpts.reasoning)) writeDeepSeekModelOverlay(root, spawnOpts.model, spawnOpts.reasoning);
+  if (harness === "qwen" && spawnOpts.reasoning) writeQwenReasoningOverlay(root, spawnOpts.reasoning);
   const target = buildRespawnTarget({ ...spawnOpts, name: to, promptPath, prompt: catchup, sessionId });
+  if (target.env) Object.assign(childEnv, target.env);
   const { pid } = launchWorkerProcess({ exe: target.exe, args: target.args, shell: target.shell, cwd, env: childEnv, logPath, stdinPath: target.stdinPath });
   // New pid + new launch stamp: spawnedAt must track the process the record
   // now points at, or the recycled-pid guard reads the fresh worker as stale.

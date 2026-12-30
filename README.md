@@ -238,8 +238,14 @@ once, exits auto-replace until N total, backpressure past 4×poolSize:
 
 ```powershell
 crewbus pool --from orchestrator --count 20 --pool-size 4 --harness opencode --body "..."
+crewbus pool --from orchestrator --count 4 --pool-size 2 --harness claude --model m1,m2 --reasoning low,high --body "..."
 crewbus pool-status --json   # pool workers also show in spawn-status --all --json
 ```
+
+Pool `--model` and `--reasoning` cycle by queue position and persist in
+`pool-state/<id>.json` for `pool-resume`; `--orchestrator-model` /
+`--orchestrator-reasoning` provision the coordinator lane only when passed,
+leaving default pool runs worker-only.
 
 ## Multi-machine: peer sync
 
@@ -303,9 +309,9 @@ Invoke-WebRequest http://relay2:8471/api/spawn -Method Post -ContentType "applic
 ```
 
 `to` accepts a single name, comma list, or array; `to_group`, `count` /
-`prefix`, `maxSpawn`, `harness`, `cmd`, `cwd`, `model`, `maxTurns`,
-`allowTools`, `auto` (+`iUnderstandDanger`), `subject`, `replyTo` all mirror
-the CLI. Responses are
+`prefix`, `maxSpawn`, `harness`, `cmd`, `cwd`, `model`, `models`,
+`reasoning`, `reasonings`, `maxTurns`, `allowTools`, `auto`
+(+`iUnderstandDanger`), `subject`, `replyTo` all mirror the CLI. Responses are
 per-worker (`{to, id, pid, log}` or `{to, id, error}`), so partial success is
 visible. `/api/kill` rides the same relay for remote shutdown. Both are
 OPT-IN (`--allow-remote-spawn`, default OFF → 403); remote `cwd` must sit under `--workdir-root`.
@@ -432,6 +438,10 @@ crewbus spawn --to alice,bob,carol --model qwen3.8-max,kimi-k3,glm-5.3-prime --b
 # coordinator lane model (applies whenever the orchestrator is provisioned)
 crewbus spawn --to alice,bob --model qwen3.8-max --orchestrator-model kimi-k3 --body "..."
 
+# per-worker reasoning: same cycling as --model; unset keeps harness defaults
+crewbus spawn --harness claude --to alice,bob --reasoning low,high --body "..."
+crewbus spawn --to alice --reasoning high --orchestrator-reasoning xhigh --body "..."
+
 crewbus spawn --to alice --body "..." --dry-run  # preview prompt + exact command, touch nothing
 
 # elastic crews: auto-named workers (worker-1..N, or --prefix), merged with --to
@@ -457,6 +467,17 @@ opencode v1 and v2 share one wiring surface. v1 `run` takes `--dir <cwd>`; v2
 removed `--dir`, so crewbus passes the child cwd via spawn instead. v1
 auto-loads `.opencode/tools/dm-send.js`; v2 has no `tools/` auto-discovery, so
 the plugin registers `dm-send` itself through `ctx.tool.transform`.
+
+Reasoning selection mirrors `--model`: `--reasoning a,b,c` cycles per worker,
+`--orchestrator-reasoning <level>` overrides the coordinator lane, and unset
+omits every reasoning flag/setting so harness defaults apply. Native wiring:
+claude/antigravity `--effort`, grok `--reasoning-effort`, codex `exec
+--effort`, cursor `model[effort=...]` (needs a model), opencode v2
+`model#variant` (needs a model) / v1 `--variant`, qwen settings overlay
+`model.reasoningEffort` via `QWEN_CODE_SYSTEM_SETTINGS_PATH`, and deepseek
+`--patch` overlay `config.reasoningEffort` (reasoning-only defaults to
+`deepseek-flash`). Worker-session records persist model and reasoning, so
+`respawn` reproduces them automatically.
 
 Caps at 20 workers/call by default (`--max-spawn N` overrides — a whole harness each, so budget it like compute); bigger crews
 get a broadcast DM for live agents to pick up. `--to @all` is refused
@@ -491,6 +512,7 @@ crewbus harnesses              # or: crewbus harnesses detect [--json]
 
 # preview first — prints exact commands, boots nothing
 crewbus launch --harness claude --count 2 --prefix w `
+  --reasoning low,high --orchestrator-reasoning high `
   --body "harden the parser; reply with the report" --dry-run
 
 # machine-readable plan + commands

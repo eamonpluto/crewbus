@@ -22,7 +22,7 @@ import { boardDir, requireBoard, getFlag, fail, writeJson, listJson, cleanWebNam
 import { readAgent, agentTokenMatches, authorizeCheck, ensureOrchestrator, mintToken, newSalt, hashToken, touchAgent, timingSafeEqualStr } from "./identity.js";
 import { readDMs, readVisible, ackedIds, ackedIdSet, findMessageById, deliverDMs, parseRecipients } from "./mail.js";
 import { workerStatus, pidAlive, killWorkers, bootWorker, buildSpawnPrompt, buildSpawnTarget, formatSpawnCmd, installCliToUserPath, ensureBoardCliShim, buildOrchestratorPrompt, provisionOrchestrator,
-           ORCHESTRATOR_NAME, isPidStale, parseModelList, modelForIndex } from "./spawn.js";
+           ORCHESTRATOR_NAME, isPidStale, parseModelList, parseReasoningList, modelForIndex, reasoningForIndex } from "./spawn.js";
 import { groupTelemetryData, collectBatch, gatherTelemetry, listBatches } from "./groups.js";
 import { httpJson } from "./sync.js";
 import { readChainRecords, verifyChainRecords, appendChainRecord, readHold, readBoardQuotas } from "./export.js";
@@ -955,6 +955,19 @@ details.tech-details summary { cursor: pointer; font-weight: 500; user-select: n
                       <option value="">Default model</option>
                     </select>
                     <input id="launch-model-custom" type="text" placeholder="Custom model ID…" style="display:none;font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:170px" title="Enter custom model identifier">
+                  </div>
+
+                  <!-- Reasoning Selector -->
+                  <div style="display:inline-flex;align-items:center;gap:4px">
+                    <select id="launch-reasoning" title="Reasoning effort level (unset uses harness default)" style="font-size:11.5px;padding:3px 6px">
+                      <option value="">Default reasoning</option>
+                      <option value="low">low</option>
+                      <option value="medium">medium</option>
+                      <option value="high">high</option>
+                      <option value="xhigh">xhigh</option>
+                      <option value="max">max</option>
+                      <option value="none">none</option>
+                    </select>
                   </div>
 
                   <!-- Worker Count Stepper -->
@@ -1995,6 +2008,7 @@ async function doLaunch(dryRun){
     var customInp=document.getElementById('launch-model-custom');
     model=customInp?customInp.value.trim():'';
   }
+  var reasoning=document.getElementById('launch-reasoning')?document.getElementById('launch-reasoning').value:'';
   var cwd=(document.getElementById('launch-cwd')?document.getElementById('launch-cwd').value.trim():'')||undefined;
   var c=creds();
 
@@ -2010,6 +2024,7 @@ async function doLaunch(dryRun){
     cwd: cwd
   };
   if(model) payload.model=model;
+  if(reasoning) payload.reasoning=reasoning;
   if(permission==='full'){
     if(!confirm('DANGER: permission "full" runs workers in completely unattended mode with all confirmations bypassed. Proceed?')) return;
     payload.iUnderstandDanger=true;
@@ -3166,8 +3181,11 @@ export async function handleApiLaunch(d, body) {
   const p = v.plan;
   const harnesses = Array.isArray(p.harnesses) && p.harnesses.length > 0 ? p.harnesses : [p.harness || "opencode"];
   const models = Array.isArray(p.models) ? p.models : parseModelList(p.model);
+  const reasonings = Array.isArray(p.reasonings) ? p.reasonings : parseReasoningList(p.reasoning);
   const coordModel = p.orchestratorModel !== undefined && p.orchestratorModel !== null && String(p.orchestratorModel).trim() !== ""
     ? String(p.orchestratorModel).trim() : modelForIndex(models, 0);
+  const coordReasoning = p.orchestratorReasoning !== undefined && p.orchestratorReasoning !== null && String(p.orchestratorReasoning).trim() !== ""
+    ? String(p.orchestratorReasoning).trim() : reasoningForIndex(reasonings, 0);
   const orchestratorMode = "auto";
   const orchestratorTarget = ORCHESTRATOR_NAME;
   const names = p.to ? String(p.to).split(",").map((s) => cleanWebName(s)).filter(Boolean)
@@ -3184,12 +3202,12 @@ export async function handleApiLaunch(d, body) {
       const driver = harnesses[i % harnesses.length];
       const previewPrompt = buildSpawnPrompt({ name: to, orchestrator: orchestratorTarget, subject: p.subject, body: p.body.trim(), replyId: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", rev, cwd, root: d.root });
       const t = buildSpawnTarget({
-        harness: driver, model: modelForIndex(models, i),
+        harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i),
         auto: p.permission === "auto" || p.permission === "full" ? true : undefined,
         maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root,
         name: to, promptPath: path.join("<board>", "logs", `${to}-<stamp>.prompt.md`), prompt: previewPrompt,
       });
-      return { to, harness: driver, command: formatSpawnCmd(t) };
+      return { to, harness: driver, command: formatSpawnCmd(t), reasoning: reasoningForIndex(reasonings, i) };
     });
     let coordinator = undefined;
     if (orchestratorMode === "auto") {
@@ -3209,7 +3227,8 @@ export async function handleApiLaunch(d, body) {
           cwd, root: d.root, auto: p.permission === "auto" || p.permission === "full",
         });
         coordinator = {
-          name: ORCHESTRATOR_NAME, action: "created", harness: coordDriver, model: coordModel, wouldProvision: true,
+          name: ORCHESTRATOR_NAME, action: "created", harness: coordDriver, model: coordModel,
+          ...(coordReasoning ? { reasoning: coordReasoning } : {}), wouldProvision: true,
           promptPreview: previewCoordPrompt.slice(0, 400),
         };
       }
@@ -3231,18 +3250,19 @@ export async function handleApiLaunch(d, body) {
   for (let i = 0; i < res.items.length; i++) {
     const { to, id } = res.items[i];
     const driver = harnesses[i % harnesses.length];
-    const spawnOpts = { harness: driver, cmd: body && body.cmd ? String(body.cmd) : undefined, model: modelForIndex(models, i), auto, maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root, prompt: null };
+    const itemReasoning = reasoningForIndex(reasonings, i);
+    const spawnOpts = { harness: driver, cmd: body && body.cmd ? String(body.cmd) : undefined, model: modelForIndex(models, i), reasoning: itemReasoning, auto, maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root, prompt: null };
     try {
       const r = bootWorker(d, spawnOpts, { to, id, from, orchestrator: orchestratorTarget, subject: p.subject, body: p.body.trim(), rev, logDir });
-      workers.push({ name: to, pid: r.pid, replyId: id, log: r.logPath, driver });
+      workers.push({ name: to, pid: r.pid, replyId: id, log: r.logPath, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}) });
     } catch (e) {
-      workers.push({ name: to, replyId: id, driver, error: String((e && e.message) || e) });
+      workers.push({ name: to, replyId: id, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}), error: String((e && e.message) || e) });
     }
   }
   let coordinator = undefined;
   if (orchestratorMode === "auto") {
     const coordHarness = harnesses[0] || "opencode";
-    const coordSpawnOpts = { harness: coordHarness, cmd: body && body.cmd ? String(body.cmd) : undefined, model: coordModel, auto, cwd, root: d.root, prompt: null };
+    const coordSpawnOpts = { harness: coordHarness, cmd: body && body.cmd ? String(body.cmd) : undefined, model: coordModel, reasoning: coordReasoning, auto, cwd, root: d.root, prompt: null };
     try {
       coordinator = provisionOrchestrator(d, {
         spawnOpts: coordSpawnOpts,

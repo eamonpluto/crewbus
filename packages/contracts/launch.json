@@ -6,7 +6,7 @@
   "note": "Same validation as CLI launch wizard. Thin over bootWorker (local) or remoteSpawn (per relay). dryRun previews exact commands without booting.",
   "request": {
     "required": ["harness", "body"],
-    "optional": ["board", "count", "prefix", "to", "subject", "priority", "model", "models", "orchestratorModel", "maxTurns", "allowTools", "permission", "isolate", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "timeout", "target", "dryRun"],
+    "optional": ["board", "count", "prefix", "to", "subject", "priority", "model", "models", "orchestratorModel", "reasoning", "reasonings", "orchestratorReasoning", "maxTurns", "allowTools", "permission", "isolate", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "timeout", "target", "dryRun"],
     "defaults": { "count": 1, "permission": "supervised", "lifetime": "oneshot", "target": "local", "dryRun": false },
     "constraints": {
       "harness": "one of harness.json drivers",
@@ -15,6 +15,9 @@
       "permission": "supervised|autoEdits|auto|full",
       "lifetime": "oneshot|persistent",
       "priority": "high|normal",
+      "model": "single model or comma list cycled per worker (max 100 chars each)",
+      "reasoning": "single level or comma list cycled per worker (max 100 chars each); unset omits all harness reasoning flags/settings so defaults apply",
+      "orchestratorReasoning": "one reasoning level for the coordinator lane (overrides first worker reasoning)",
       "target": "local | {relays:[{url,weight}]}"
     },
     "permissionMapping": {
@@ -27,6 +30,6 @@
   "response": {
     "required": ["crewId", "batch", "workers"],
     "optional": ["warnings", "coordinator"],
-    "worker": ["name", "pid?", "replyId", "relay?"]
+    "worker": ["name", "pid?", "replyId", "relay?", "reasoning?"]
   }
 }

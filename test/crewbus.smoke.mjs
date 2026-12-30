@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import { scrubChildEnv } from "../bin/lib/spawn.js";
 import fs from "node:fs";
 import os from "node:os";
@@ -316,11 +317,48 @@ try {
   spawnBadModel = true;
 }
 check("spawn invalid empty model refused", spawnBadModel);
+const dryReason = run(["spawn", "--harness", "claude", "--to", "rw1,rw2,rw3", "--reasoning", "low,high", "--body", "x", "--dry-run"]);
+const dryReasonLines = dryReason.split("\n").filter((l) => l.startsWith("would spawn rw"));
+check("spawn cycles reasoning levels per worker", dryReasonLines.length === 3
+  && dryReasonLines[0].includes("--effort low")
+  && dryReasonLines[1].includes("--effort high")
+  && dryReasonLines[2].includes("--effort low"));
+const dryNoReason = run(["spawn", "--harness", "claude", "--to", "nr1", "--body", "x", "--dry-run"]);
+check("spawn unset reasoning omits --effort", !dryNoReason.includes("--effort"));
+check("spawn opencode reasoning uses --variant when version unknown", run(["spawn", "--harness", "opencode", "--to", "or1", "--reasoning", "high", "--body", "x", "--dry-run"]).includes("--variant high"));
+const dryQwenReason = run(["spawn", "--harness", "qwen", "--to", "qr1", "--reasoning", "high", "--body", "x", "--dry-run"]);
+const qwenOverlayHash = crypto.createHash("sha256").update("high").digest("hex").slice(0, 16);
+const qwenOverlayPath = path.join(board, "logs", "qwen-overlays", `reasoning-${qwenOverlayHash}.json`);
+check("spawn qwen reasoning previews settings env, writes nothing", dryQwenReason.includes("QWEN_CODE_SYSTEM_SETTINGS_PATH=") && dryQwenReason.includes(qwenOverlayPath) && !fs.existsSync(qwenOverlayPath));
+const dryDsReason = run(["spawn", "--harness", "deepseek", "--to", "dr1", "--reasoning", "high", "--body", "x", "--dry-run"]);
+const dsReasonHash = crypto.createHash("sha256").update("reasoning:high").digest("hex").slice(0, 16);
+check("spawn deepseek reasoning previews overlay patch, writes nothing", dryDsReason.includes(`--patch ${path.join(board, "logs", "dsh-overlays", `model-${dsReasonHash}.yml`)}`) && !fs.existsSync(path.join(board, "logs", "dsh-overlays", `model-${dsReasonHash}.yml`)));
+let spawnBadReason = false;
+try {
+  run(["spawn", "--to", "rx1", "--reasoning", ",", "--body", "x", "--dry-run"]);
+} catch {
+  spawnBadReason = true;
+}
+check("spawn invalid empty reasoning refused", spawnBadReason);
+let spawnCursorNoModelReason = false;
+try {
+  run(["spawn", "--harness", "cursor", "--to", "cr1", "--reasoning", "high", "--body", "x", "--dry-run"]);
+} catch (e) {
+  spawnCursorNoModelReason = String((e.stdout || "") + (e.stderr || "")).includes("cursor reasoning requires a model");
+}
+check("spawn cursor reasoning without model refused", spawnCursorNoModelReason);
+const liveReasonSpawn = run(["spawn", "--harness", "opencode", "--to", "rr1,rr2", "--model", "m1,m2", "--reasoning", "low,high", "--body", "x"]);
+const rr1Doc = JSON.parse(fs.readFileSync(path.join(board, "worker-sessions", "rr1.json"), "utf8"));
+const rr2Doc = JSON.parse(fs.readFileSync(path.join(board, "worker-sessions", "rr2.json"), "utf8"));
+check("spawn live persists reasoning per worker", liveReasonSpawn.includes("spawned rr1 pid") && rr1Doc.model === "m1" && rr1Doc.reasoning === "low" && rr2Doc.model === "m2" && rr2Doc.reasoning === "high");
+run(["spawn-kill", "--from", "orchestrator", "--to", "rr1,rr2"]);
 // Fresh board: the shared smoke board already has a standing orchestrator,
 // so the coordinator preview would be the "reused" branch.
 const coordBoard = fs.mkdtempSync(path.join(os.tmpdir(), "cb-coord-model-"));
 const dryCoordModel = run(["spawn", "--board", coordBoard, "--harness", "claude", "--to", "ow1", "--model", "m1", "--orchestrator-model", "kimi-k3", "--body", "x", "--dry-run"]);
 check("spawn --orchestrator-model appears in preview", dryCoordModel.includes("model kimi-k3"));
+const dryCoordReason = run(["spawn", "--board", coordBoard, "--harness", "claude", "--to", "ow1", "--reasoning", "low", "--orchestrator-reasoning", "xhigh", "--body", "x", "--dry-run"]);
+check("spawn --orchestrator-reasoning overrides preview", dryCoordReason.includes("reasoning xhigh") && !dryCoordReason.includes("reasoning low"));
 fs.rmSync(coordBoard, { recursive: true, force: true });
 let spawnBadCoordModel = false;
 try {
@@ -329,6 +367,13 @@ try {
   spawnBadCoordModel = true;
 }
 check("spawn --orchestrator-model rejects a comma list", spawnBadCoordModel);
+let spawnBadCoordReason = false;
+try {
+  run(["spawn", "--to", "ow2", "--orchestrator-reasoning", "low,high", "--body", "x", "--dry-run"]);
+} catch {
+  spawnBadCoordReason = true;
+}
+check("spawn --orchestrator-reasoning rejects a comma list", spawnBadCoordReason);
 check("spawn claude+auto maps to skip-permissions", run(["spawn", "--harness", "claude", "--to", "cw1", "--body", "x", "--dry-run", "--auto", "--i-understand-danger"]).includes("--dangerously-skip-permissions"));
 check("spawn codex+auto maps to danger-full-access", run(["spawn", "--harness", "codex", "--to", "cw1", "--body", "x", "--dry-run", "--auto", "--i-understand-danger"]).includes("danger-full-access"));
 check("spawn grok+auto maps to always-approve", run(["spawn", "--harness", "grok", "--to", "cw1", "--body", "x", "--dry-run", "--auto", "--i-understand-danger"]).includes("--always-approve"));
@@ -968,10 +1013,22 @@ const rNoGroup = await postJson("/api/spawn", { from: "orchestrator", token: orc
 check("remote spawn unknown group refused", rNoGroup.status === 400);
 const rSpawn = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem1"], body: "remote brief", harness: "opencode" });
 const rBody = JSON.parse(rSpawn.body);
-check("remote spawn boots on relay", rSpawn.status === 200 && rBody.results[0].pid > 0 && !rBody.results[0].error);
+check("remote spawn boots on relay", rSpawn.status === 200 && rBody.results[0].pid > 0 && !rBody.results[0].error && rBody.results[0].reasoning === undefined);
 check("remote brief on relay board", fs.existsSync(path.join(boardA, "dm", "rem1")));
 const rKill = await postJson("/api/kill", { from: "orchestrator", token: orchATok, to: ["rem1"] });
 check("remote kill via web api", rKill.status === 200 && ["killed", "already-exited"].includes(JSON.parse(rKill.body).results[0].result));
+const rReason = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem2", "rem3"], body: "remote reasoning brief", harness: "opencode", model: "m1,m2", reasoning: "low,high" });
+const rReasonBody = JSON.parse(rReason.body);
+check("remote spawn carries reasoning per worker", rReason.status === 200 && rReasonBody.results.length === 2 && rReasonBody.results[0].reasoning === "low" && rReasonBody.results[1].reasoning === "high" && rReasonBody.results.every((r) => r.pid > 0 && !r.error));
+const rem2Doc = JSON.parse(fs.readFileSync(path.join(boardA, "worker-sessions", "rem2.json"), "utf8"));
+const rem3Doc = JSON.parse(fs.readFileSync(path.join(boardA, "worker-sessions", "rem3.json"), "utf8"));
+check("remote spawn persists reasoning in worker sessions", rem2Doc.model === "m1" && rem2Doc.reasoning === "low" && rem3Doc.model === "m2" && rem3Doc.reasoning === "high");
+const rReasonBad = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem4"], body: "x", reasoning: "," });
+check("remote spawn invalid empty reasoning 400", rReasonBad.status === 400 && rReasonBad.body.includes("invalid reasoning"));
+const rReasonCursor = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem4"], body: "x", harness: "cursor", reasoning: "high" });
+check("remote spawn cursor reasoning without model 400", rReasonCursor.status === 400 && rReasonCursor.body.includes("cursor reasoning requires a model"));
+const rKillReason = await postJson("/api/kill", { from: "orchestrator", token: orchATok, to: ["rem2", "rem3"] });
+check("remote kill reasoning workers", rKillReason.status === 200);
 // ---- BEGIN pairing: one-time tokens -> per-device credentials ----
 {
   const pA = fs.mkdtempSync(path.join(os.tmpdir(), "cb-pair-a-"));
@@ -1067,9 +1124,16 @@ check("remote kill via web api", rKill.status === 200 && ["killed", "already-exi
   check("crew survey shows weights", execFileSync("node", [CLI, "crew", "survey", "--relays", `${rA.url},${rB.url}`, "--secret", "crewsecret"], { env: cEnvA }).toString().includes("weight=3") );
   const crewDry = execFileSync("node", [CLI, "crew", "dispatch", "--from", "orchestrator", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--body", "crew brief", "--secret", "crewsecret", "--dry-run"], { env: crewEnv }).toString();
   check("crew dispatch dry-run splits 3:1", crewDry.includes("would dispatch 3") && crewDry.includes("would dispatch 1"));
-  const crewLive = execFileSync("node", [CLI, "crew", "dispatch", "--from", "orchestrator", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--body", "crew brief", "--secret", "crewsecret"], { env: crewEnv }).toString();
+  const crewLive = execFileSync("node", [CLI, "crew", "dispatch", "--from", "orchestrator", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--model", "m1,m2", "--reasoning", "low,high", "--body", "crew brief", "--secret", "crewsecret"], { env: crewEnv }).toString();
   check("crew dispatch boots 3+1 across relays", crewLive.includes("dispatched 3/3") && crewLive.includes("dispatched 1/1"));
   check("crew placement lands per share", ["cw-1", "cw-2", "cw-3"].every((w) => fs.existsSync(path.join(cA, "dm", w))) && fs.existsSync(path.join(cB, "dm", "cw-4")));
+  const cwReasons = [["cw-1", cA, "low"], ["cw-2", cA, "high"], ["cw-3", cA, "low"], ["cw-4", cB, "low"]].map(([w, b, r]) => {
+    try {
+      const doc = JSON.parse(fs.readFileSync(path.join(b, "worker-sessions", `${w}.json`), "utf8"));
+      return doc.reasoning === r;
+    } catch { return false; }
+  });
+  check("crew dispatch carries cycled reasoning to workers", cwReasons.every(Boolean));
   rA.proc.kill();
   rB.proc.kill();
   // Close-awaits with a timeout race: a relay that already exited (or a

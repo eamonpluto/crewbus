@@ -60,6 +60,15 @@ check("plan: cursor+full warns no-resume", validateLaunchPlan({ harness: "cursor
 check("plan: multi-harness array", (() => { const v = validateLaunchPlan({ harnesses: ["claude", "antigravity"], body: "x" }); return v.ok === true && v.plan.harnesses.length === 2 && v.plan.count === 2; })());
 check("plan: multi-harness comma string", (() => { const v = validateLaunchPlan({ harness: "claude,grok", body: "x" }); return v.ok === true && v.plan.harnesses.length === 2 && v.plan.harness === "claude,grok"; })());
 check("plan: model selection", validateLaunchPlan({ harness: "claude", model: "claude-3-7-sonnet", body: "x" }).plan.model === "claude-3-7-sonnet");
+check("plan: reasoning list preserved", (() => { const v = validateLaunchPlan({ harness: "claude", reasoning: "low,high", body: "x", count: 3 }); return v.ok === true && v.plan.reasoning === "low,high" && JSON.stringify(v.plan.reasonings) === JSON.stringify(["low", "high"]); })());
+check("plan: orchestratorReasoning preserved", (() => { const v = validateLaunchPlan({ harness: "claude", reasoning: "low,high", orchestratorReasoning: "xhigh", body: "x" }); return v.ok === true && v.plan.orchestratorReasoning === "xhigh"; })());
+check("plan: orchestratorReasoning rejects comma list", validateLaunchPlan({ harness: "claude", body: "x", orchestratorReasoning: "low,high" }).ok === false);
+check("plan: invalid empty reasoning fails", validateLaunchPlan({ harness: "claude", body: "x", reasoning: "," }).ok === false);
+check("plan: reasoning too long fails", validateLaunchPlan({ harness: "claude", body: "x", reasoning: "x".repeat(101) }).ok === false);
+check("plan: cursor reasoning without model fails", (() => { const v = validateLaunchPlan({ harness: "cursor", body: "x", reasoning: "high" }); return v.ok === false && v.errors.join().includes("cursor reasoning requires a model"); })());
+check("plan: cursor reasoning with model ok", validateLaunchPlan({ harness: "cursor", model: "cursor/grok-4.7", reasoning: "high", body: "x" }).ok === true);
+check("plan: cursor reasoning list checks each worker model", validateLaunchPlan({ harness: "cursor", models: ["m1", "m2"], reasoning: "low,high", body: "x", count: 2 }).ok === true);
+check("plan: cursor reasoning list without models fails", validateLaunchPlan({ harness: "cursor", reasoning: ["low", "high"], body: "x", count: 2 }).ok === false);
 check("plan: deepseek accepted", validateLaunchPlan({ harness: "deepseek", body: "x" }).ok === true);
 check("plan: deepseek autoEdits warns", (() => { const v = validateLaunchPlan({ harness: "deepseek", body: "x", permission: "autoEdits" }); return v.ok === true && v.warnings.join().includes("deepseek has no autoEdits"); })());
 
@@ -123,6 +132,24 @@ check("cli: multi-model dry-run cycles models per worker", multiModelDry.ok === 
   && multiModelDry.commands[2].command.includes("--model m1"));
 const coordModelDry = JSON.parse(run(["launch", "--harness", "claude", "--model", "m1", "--orchestrator-model", "kimi-k3", "--body", "x", "--count", "1", "--dry-run", "--json"]));
 check("cli: launch plan carries orchestratorModel", coordModelDry.ok === true && coordModelDry.plan.orchestratorModel === "kimi-k3");
+const multiReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low,high", "--body", "x", "--count", "3", "--dry-run", "--json"]));
+check("cli: multi-reasoning dry-run cycles levels per worker", multiReasonDry.ok === true
+  && multiReasonDry.commands[0].command.includes("--effort low")
+  && multiReasonDry.commands[1].command.includes("--effort high")
+  && multiReasonDry.commands[2].command.includes("--effort low")
+  && multiReasonDry.plan.reasoning === "low,high"
+  && multiReasonDry.commands[0].reasoning === "low");
+const noReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--body", "x", "--count", "1", "--dry-run", "--json"]));
+check("cli: unset reasoning omits --effort", noReasonDry.ok === true && !noReasonDry.commands[0].command.includes("--effort") && noReasonDry.commands[0].reasoning === undefined);
+const coordReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low", "--orchestrator-reasoning", "xhigh", "--body", "x", "--count", "1", "--dry-run", "--json"]));
+check("cli: launch plan carries orchestratorReasoning", coordReasonDry.ok === true && coordReasonDry.plan.orchestratorReasoning === "xhigh" && coordReasonDry.plan.reasoning === "low");
+let cursorReasonRefused = false;
+try {
+  run(["launch", "--harness", "cursor", "--reasoning", "high", "--body", "x", "--dry-run"]);
+} catch (e) {
+  cursorReasonRefused = String((e.stdout || "") + (e.stderr || "")).includes("cursor reasoning requires a model");
+}
+check("cli: launch cursor reasoning without model refused", cursorReasonRefused);
 let genericRefused = false;
 try {
   run(["launch", "--harness", "generic", "--body", "x", "--dry-run"]);

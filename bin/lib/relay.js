@@ -42,7 +42,7 @@ import https from "node:https";
 import { readJson, writeJson, listJson, getFlag, cleanWebName, gitRevForBoard, MAX_BODY_CHARS, MAX_FWD_DEPTH, webErr } from "./store.js";
 import { readAgent, agentTokenMatches, mintToken, newSalt, hashToken, timingSafeEqualStr, writeAgentFile, isBoardFrozen, defaultRoleForNew, authorizeThrow, authorizeCheck, touchAgent, ensureOrchestrator, ORCHESTRATOR_NAME } from "./identity.js";
 import { httpJson } from "./sync.js";
-import { killWorkers, pidAlive, bootWorker, parseAllowEnv, isPidStale, parseModelList, modelForIndex, modelListErrors } from "./spawn.js";
+import { killWorkers, pidAlive, bootWorker, parseAllowEnv, isPidStale, parseModelList, parseReasoningList, modelForIndex, reasoningForIndex, modelListErrors, reasoningListErrors, reasoningTargetError } from "./spawn.js";
 import { expandGroups, heuristicSenderType } from "./groups.js";
 import { deliverDMs, findMessageById } from "./mail.js";
 import { appendChainRecord } from "./export.js";
@@ -228,6 +228,19 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   if (modelErr) throw webErr(400, modelErr);
   const models = modelList;
   const model = models[0];
+  const reasoningInput = a.reasonings !== undefined ? a.reasonings : a.reasoning;
+  const reasonings = parseReasoningList(reasoningInput);
+  if (reasonings.length === 0 && typeof reasoningInput === "string" && reasoningInput.trim() !== "") {
+    throw webErr(400, "invalid reasoning (empty after splitting on commas)");
+  }
+  const reasoningErr = reasoningListErrors(reasonings)[0];
+  if (reasoningErr) throw webErr(400, reasoningErr);
+  const reasoning = reasonings[0];
+  for (let i = 0; i < recipients.length; i++) {
+    const driver = harnesses[i % harnesses.length];
+    const comboErr = reasoningTargetError(driver, reasoningForIndex(reasonings, i), modelForIndex(models, i));
+    if (comboErr) throw webErr(400, comboErr);
+  }
   const auto = a.auto === true;
   const lifetime = a.lifetime === "persistent" ? "persistent" : "oneshot";
   if (a.lifetime !== undefined && a.lifetime !== null && !["oneshot", "persistent"].includes(String(a.lifetime))) throw webErr(400, "lifetime must be oneshot|persistent");
@@ -262,7 +275,7 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   const at = new Date().toISOString();
   const logDir = path.join(d.root, "logs");
   fs.mkdirSync(logDir, { recursive: true });
-  const spawnOpts = { harness, cmd, model, models, auto, maxTurns, allowTools, cwd, root: d.root, prompt: null, keepEnv: a.keepEnv === true, allowEnv: parseAllowEnv(a.allowEnv) };
+  const spawnOpts = { harness, cmd, model, models, reasoning, reasonings, auto, maxTurns, allowTools, cwd, root: d.root, prompt: null, keepEnv: a.keepEnv === true, allowEnv: parseAllowEnv(a.allowEnv) };
   const senderType = (() => {
     const t = a.senderType !== undefined ? String(a.senderType).toLowerCase() : (a.sender_type !== undefined ? String(a.sender_type).toLowerCase() : undefined);
     if (t !== undefined && !["human", "orchestrator", "peer"].includes(t)) throw webErr(400, "senderType must be human|orchestrator|peer");
@@ -283,24 +296,26 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   })();
   const res = deliverDMs(d, { from, recipients, body: body.trim(), subject: cleanSub, replyTo: cleanRep, priority, senderType, fwd, rev, at, forceBroadcast: false, forceDirect: true });
   if (res.mode !== "direct") throw webErr(500, "spawn: internal error — expected direct delivery");
-  appendChainRecord(d, from, "remote-spawn", { to: recipients.slice(), harness, harnesses, auto }, "audit", { authMethod: (a && a._authMethod) || "secret" });
+  appendChainRecord(d, from, "remote-spawn", { to: recipients.slice(), harness, harnesses, model, models, reasoning, reasonings, auto }, "audit", { authMethod: (a && a._authMethod) || "secret" });
   const results = [];
   for (let i = 0; i < res.items.length; i++) {
     const { to, id } = res.items[i];
     const driver = harnesses[i % harnesses.length];
     const itemMaxTurns = maxTurns === undefined ? ((driver === "claude" || driver === "grok" || driver === "qwen") ? 50 : undefined) : Number(maxTurns);
+    const itemReasoning = reasoningForIndex(reasonings, i);
     const itemSpawnOpts = {
       ...spawnOpts,
       harness: driver,
       model: modelForIndex(models, i),
+      reasoning: itemReasoning,
       maxTurns: itemMaxTurns,
       allowTools: driver === "claude" ? allowTools : undefined,
     };
     try {
       const r = bootWorker(d, itemSpawnOpts, { to, id, from, subject: cleanSub, body: body.trim(), rev, logDir, spawnedLifetime: lifetime });
-      results.push({ to, id, pid: r.pid, log: r.logPath, lifetime, driver });
+      results.push({ to, id, pid: r.pid, log: r.logPath, lifetime, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}) });
     } catch (e) {
-      results.push({ to, id, driver, error: (e && e.message) || String(e) });
+      results.push({ to, id, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}), error: (e && e.message) || String(e) });
     }
   }
   const out = { results };

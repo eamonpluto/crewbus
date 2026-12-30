@@ -8,18 +8,21 @@ note below).
 
 Standard-surface preference: where a harness accepts plain MCP tools or
 standard lifecycle hooks, crewbus uses those — not per-vendor private
-APIs — so rows below stay valid longer.
+APIs — so rows below stay valid longer. Reasoning selection is opt-in:
+unset omits every reasoning flag/setting so harness defaults apply; a value
+is passed through each harness's native mechanism (see the rows below and
+`## Reasoning selection`).
 
 | Adapter | Hooks surface | MCP surface | CLI flags used by `spawn` | Last verified |
 |---|---|---|---|---|
-| opencode 1.19.6 / 2.6.7 | v1: plugin `client.session.promptAsync` (~1s poll) + `experimental.session.compacting`; v2: plugin `ctx.session.synthetic` (~1s poll) + `ctx.session.hook("compaction")` | `dm-send` tool (v1 `.opencode/tools/` auto-load; v2 plugin registers it via `ctx.tool.transform`) | `run` + brief via `--file`; v1 adds `--dir <cwd>`, v2 omits it (child cwd is authoritative); `--auto` = auto-approve non-denied permissions (dangerous) | 2026-12-16 live CLI 1.19.6 (v1); 2026-12-27 live CLI 2.6.7 (v2 tool registration/execution, synthetic delivery, resume, `session_v2` storage, permission config) |
-| claude (Claude Code 2.1.348) | SessionStart + Stop (`{"decision":"block","reason":"…"}`) + PostToolUse/SessionStart `asyncRewake` waiters (`crewbus-hook wait`, exit 2 wakes idle/mid-turn sessions) | stdio MCP (`dm_send`/`dm_inbox`/…) + marketplace-ready bundle in `claude-plugin/` | `-p` (headless), brief on stdin, `--session-id <uuid>` pre-assign, `--allowedTools` includes `mcp__crewbus__*`, `--max-turns <n>` (hidden from `--help`; parser accepts); `--auto` = `--dangerously-skip-permissions` + `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` (env cleared otherwise) | 2026-12-16 (live Claude Code CLI 2.1.348; hook/compaction event names + flag parser re-checked) |
-| codex (Codex CLI 0.178.0) | SessionStart + Stop, `{"decision":"block","reason":"…"}` | Dynamic ephemeral MCP mounted via `-c mcp_servers.crewbus.*` at spawn time, or user TOML config | `exec --json --sandbox <mode> -c approval_policy="never" --dangerously-bypass-hook-trust --skip-git-repo-check -C <cwd>`; `--auto` adds `--dangerously-bypass-approvals-and-sandbox`; brief via stdin + positional; resolved real exe runs `shell:false` | 2026-12-16 (live CLI 0.178.0; `exec --help`, `mcp list`, direct-exe spawn, and config injection re-checked) |
-| antigravity (`agy` 1.5.32) | Stop + PreInvocation flat handler arrays, `{"decision":"continue","reason"}` / `injectSteps` with nested `{"systemMessage":{"systemMessage":"…"}}` | `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`) | `--print` (`-p`), brief inline; default `--mode accept-edits`; `--auto` = `--dangerously-skip-permissions` (native approval requests can still surface) | 2026-12-16 (live CLI 1.5.32; hooks schema, config paths, and flat-array doctor checks re-checked) |
-| grok-build (`grok` 1.0.112) | Stop + PostToolUse (`{"decision":"block","reason"}` same-turn notes), `monitor`-tool event stream (`crewbus-hook monitor`, ~1s), `scheduler_create` 60s-minimum fallback | `grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js` | headless `--prompt-file` (`-p` prints + exits); default `--permission-mode auto --max-turns 50`; `--auto` = `--always-approve` (blanket, cf. `acceptEdits` middle ground) | 2026-12-16 (live CLI 1.0.112 + official updater re-checked; hooks docs citation from 2026-10-07 stands) |
-| cursor (`cursor-agent`) | sessionStart + stop, Claude-compatible envelope | `.cursor/mcp.json` (stdio) | `cursor-agent -p --force --trust` (`--auto` adds `--yolo`) | 2026-09-26; CLI flags re-checked 2026-10-07 vs `bin/lib/spawn.js:572-584` |
-| qwen (Qwen Code) | SessionStart + Stop + PostCompact in `.qwen/settings.json` (`crewbus-hook` styles; PostCompact rehydration) | stdio MCP via `.qwen/settings.json` | `--output-format json --session-id <uuid> --model <m> --max-session-turns 50`; `--auto` = `-y --approval-mode yolo`; brief positional + stdin | 2026-10-25 (vendor docs: features/hooks.md, configuration/settings.md) |
-| deepseek (`dsh` 0.3.0-rc.3, profile `headless`) | Experimental hooks bridge `@deepseek-ai/dsh-hooks-claude-code` (`SessionStart` + `Stop` in `.dsh/crewbus-hooks.json`; SessionStart requires JSON `hookSpecificOutput.additionalContext`; no compaction events). Installed via `dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3` (profiles disable automatic peer installation); config reached through the generated `--patch` overlay | stdio MCP via `@deepseek-ai/dsh-mcp-client` row in `.dsh/crewbus.overlay.yml` (manual `--patch`; DSH does not auto-discover it) | `--profile headless [--patch <project>] [--patch <model>] --json`; supervised/autoEdits = `--permission-mode workspace-write --approval-policy ask`; auto = `danger-full-access` + `never`; brief on stdin; `--add-dir <git-common-dir>` for linked worktrees; resume appends `--session-id <captured>` | 2026-12-17 (DSH npm 0.3.0-rc.3 source/docs at commit `d87fa15`; static verification only — local Node 24.11 is below DSH's `^24.22.3 \|\| >=26.13.1` engine range so live execution was not possible) |
+| opencode 1.19.6 / 2.6.7 | v1: plugin `client.session.promptAsync` (~1s poll) + `experimental.session.compacting`; v2: plugin `ctx.session.synthetic` (~1s poll) + `ctx.session.hook("compaction")` | `dm-send` tool (v1 `.opencode/tools/` auto-load; v2 plugin registers it via `ctx.tool.transform`) | `run` + brief via `--file`; v1 adds `--dir <cwd>`, v2 omits it (child cwd is authoritative); `--auto` = auto-approve non-denied permissions (dangerous); reasoning: v1 `--variant <level>`, v2 `-m <model>#<level>` (v2 requires a model) | 2026-12-16 live CLI 1.19.6 (v1); 2026-12-27 live CLI 2.6.7 (v2 tool registration/execution, synthetic delivery, resume, `session_v2` storage, permission config) |
+| claude (Claude Code 2.1.348) | SessionStart + Stop (`{"decision":"block","reason":"…"}`) + PostToolUse/SessionStart `asyncRewake` waiters (`crewbus-hook wait`, exit 2 wakes idle/mid-turn sessions) | stdio MCP (`dm_send`/`dm_inbox`/…) + marketplace-ready bundle in `claude-plugin/` | `-p` (headless), brief on stdin, `--session-id <uuid>` pre-assign, `--allowedTools` includes `mcp__crewbus__*`, `--max-turns <n>` (hidden from `--help`; parser accepts); `--auto` = `--dangerously-skip-permissions` + `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1` (env cleared otherwise); reasoning: `--effort <level>` | 2026-12-16 (live Claude Code CLI 2.1.348; hook/compaction event names + flag parser re-checked) |
+| codex (Codex CLI 0.178.0) | SessionStart + Stop, `{"decision":"block","reason":"…"}` | Dynamic ephemeral MCP mounted via `-c mcp_servers.crewbus.*` at spawn time, or user TOML config | `exec --json --sandbox <mode> -c approval_policy="never" --dangerously-bypass-hook-trust --skip-git-repo-check -C <cwd>`; `--auto` adds `--dangerously-bypass-approvals-and-sandbox`; brief via stdin + positional; resolved real exe runs `shell:false`; reasoning: `exec --effort <level>` | 2026-12-16 (live CLI 0.178.0; `exec --help`, `mcp list`, direct-exe spawn, and config injection re-checked) |
+| antigravity (`agy` 1.5.32) | Stop + PreInvocation flat handler arrays, `{"decision":"continue","reason"}` / `injectSteps` with nested `{"systemMessage":{"systemMessage":"…"}}` | `.agents/mcp_config.json` (or `~/.gemini/config/mcp_config.json`) | `--print` (`-p`), brief inline; default `--mode accept-edits`; `--auto` = `--dangerously-skip-permissions` (native approval requests can still surface); reasoning: `--effort <level>` | 2026-12-16 (live CLI 1.5.32; hooks schema, config paths, and flat-array doctor checks re-checked) |
+| grok-build (`grok` 1.0.112) | Stop + PostToolUse (`{"decision":"block","reason"}` same-turn notes), `monitor`-tool event stream (`crewbus-hook monitor`, ~1s), `scheduler_create` 60s-minimum fallback | `grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js` | headless `--prompt-file` (`-p` prints + exits); default `--permission-mode auto --max-turns 50`; `--auto` = `--always-approve` (blanket, cf. `acceptEdits` middle ground); reasoning: `--reasoning-effort <level>` | 2026-12-16 (live CLI 1.0.112 + official updater re-checked; hooks docs citation from 2026-10-07 stands) |
+| cursor (`cursor-agent`) | sessionStart + stop, Claude-compatible envelope | `.cursor/mcp.json` (stdio) | `cursor-agent -p --force --trust` (`--auto` adds `--yolo`); reasoning: model param `model[effort=<level>]` (requires a model; no standalone flag) | 2026-09-26; CLI flags re-checked 2026-10-07 vs `bin/lib/spawn.js:572-584` |
+| qwen (Qwen Code) | SessionStart + Stop + PostCompact in `.qwen/settings.json` (`crewbus-hook` styles; PostCompact rehydration) | stdio MCP via `.qwen/settings.json` | `--output-format json --session-id <uuid> --model <m> --max-session-turns 50`; `--auto` = `-y --approval-mode yolo`; brief positional + stdin; reasoning: generated settings overlay key `model.reasoningEffort` via `QWEN_CODE_SYSTEM_SETTINGS_PATH` (no CLI flag) | 2026-10-25 (vendor docs: features/hooks.md, configuration/settings.md) |
+| deepseek (`dsh` 0.3.0-rc.3, profile `headless`) | Experimental hooks bridge `@deepseek-ai/dsh-hooks-claude-code` (`SessionStart` + `Stop` in `.dsh/crewbus-hooks.json`; SessionStart requires JSON `hookSpecificOutput.additionalContext`; no compaction events). Installed via `dsh plugin --profile headless add @deepseek-ai/dsh-hooks-claude-code@0.3.0-rc.3 @deepseek-ai/dsh-hook-protocol@0.3.0-rc.3` (profiles disable automatic peer installation); config reached through the generated `--patch` overlay | stdio MCP via `@deepseek-ai/dsh-mcp-client` row in `.dsh/crewbus.overlay.yml` (manual `--patch`; DSH does not auto-discover it) | `--profile headless [--patch <project>] [--patch <model/reasoning>] --json`; supervised/autoEdits = `--permission-mode workspace-write --approval-policy ask`; auto = `danger-full-access` + `never`; brief on stdin; `--add-dir <git-common-dir>` for linked worktrees; resume appends `--session-id <captured>`; reasoning: generated patch row `config.reasoningEffort` (reasoning-only uses default model `deepseek-flash`) | 2026-12-17 (DSH npm 0.3.0-rc.3 source/docs at commit `d87fa15`; static verification only — local Node 24.11 is below DSH's `^24.22.3 \|\| >=26.13.1` engine range so live execution was not possible) |
 
 2026-12-16 re-check scope: installed adapters were probed against live binaries
 (opencode 1.19.6, Claude Code 2.1.348, Codex 0.178.0, agy 1.5.32, grok 1.0.112);
@@ -115,6 +118,35 @@ table in `bin/lib/launch.js`.
   (`resume:false`): the id lives in `stream-json` while spawn uses plain
   print mode; same conditional as agy.
   (`resume:false`; `bin/lib/spawn.js:273-274,288-290`).
+
+## Reasoning selection
+
+`--reasoning <level[,level...]>` mirrors `--model`: a single value applies
+to every worker, a comma list cycles in worker order, and
+`--orchestrator-reasoning <level>` overrides the coordinator lane. Unset
+means no reasoning flag or setting is emitted at all, so each harness keeps
+its own default. Explicit values are passed through verbatim (max 100
+chars; crewbus does not restrict the level vocabulary):
+
+- claude / antigravity (`agy`): `--effort <level>`
+- grok: `--reasoning-effort <level>`
+- codex: `exec --effort <level>`
+- cursor: merged into the model parameter as `model[effort=<level>]`
+  (requires a model; fails clearly without one)
+- opencode v2: merged into `-m <provider/model>#<level>` (requires a model);
+  opencode v1 / unknown version: standalone `--variant <level>`
+- qwen: no CLI flag; crewbus writes a per-reasoning overlay and points
+  `QWEN_CODE_SYSTEM_SETTINGS_PATH` at it, setting `model.reasoningEffort`
+  (with `QWEN_CODE_SYSTEM_DEFAULTS_PATH` pointing at the normal defaults
+  file). Dry-run prints the env prefix without writing the overlay.
+- deepseek: generated `--patch` overlay row
+  `- id: agent-default-model` with nested `config.provider`,
+  `config.model`, and (when set) `config.reasoningEffort`; reasoning-only
+  uses model `deepseek-flash`. Model-only keeps the historical overlay
+  path/hash; adding reasoning salts it so variants do not collide.
+
+The worker-session record persists the selected model and reasoning, so
+`respawn` reproduces them without repeating flags.
 
 ## `doctor`: what it checks (and what it can't)
 

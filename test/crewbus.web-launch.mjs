@@ -91,6 +91,18 @@ check("web: POST /api/launch dry-run previews orchestrator", dry.json && dry.jso
 const dryCoordModel = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", model: "m1", orchestratorModel: "kimi-k3", body: "audit scope", dryRun: true });
 check("web: POST /api/launch dry-run carries orchestrator model", dryCoordModel.status === 200 && dryCoordModel.json && dryCoordModel.json.plan && dryCoordModel.json.plan.orchestratorModel === "kimi-k3" && dryCoordModel.json.coordinator && dryCoordModel.json.coordinator.model === "kimi-k3");
 
+const dryReason = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "claude", reasoning: "low,high", body: "audit scope", count: 2, dryRun: true });
+check("web: POST /api/launch dry-run cycles reasoning", dryReason.status === 200 && dryReason.json && dryReason.json.plan && dryReason.json.plan.reasoning === "low,high"
+  && dryReason.json.commands[0].command.includes("--effort low")
+  && dryReason.json.commands[1].command.includes("--effort high")
+  && dryReason.json.commands[0].reasoning === "low" && dryReason.json.commands[1].reasoning === "high");
+const dryCoordReason = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "claude", reasoning: "low", orchestratorReasoning: "max", body: "audit scope", dryRun: true });
+check("web: POST /api/launch dry-run carries orchestrator reasoning", dryCoordReason.status === 200 && dryCoordReason.json && dryCoordReason.json.plan && dryCoordReason.json.plan.orchestratorReasoning === "max" && dryCoordReason.json.coordinator && dryCoordReason.json.coordinator.reasoning === "max");
+const dryNoReason = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "claude", body: "audit scope", dryRun: true });
+check("web: POST /api/launch unset reasoning omits --effort", dryNoReason.status === 200 && dryNoReason.json && !dryNoReason.json.commands[0].command.includes("--effort") && dryNoReason.json.commands[0].reasoning === undefined);
+const badReason = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "cursor", reasoning: "high", body: "x", dryRun: true });
+check("web: POST /api/launch cursor reasoning without model 400", badReason.status === 400 && (badReason.json.errors || []).some((e) => e.includes("cursor reasoning requires a model")));
+
 const dryNone = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", lead: "none", body: "audit scope", dryRun: true });
 check("web: POST /api/launch ignores legacy lead field", dryNone.status === 200);
 
@@ -114,7 +126,11 @@ check("web: POST /api/launch bad token 403", badTok.status === 403);
 const live = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "opencode", to: "ww1", body: "quick check" });
 check("web: POST /api/launch live boots (workers)", live.status === 200 && live.json && Array.isArray(live.json.workers) && live.json.workers.length === 1 && typeof live.json.workers[0].pid === "number");
 check("web: POST /api/launch provisions coordinator", live.json && live.json.coordinator && (live.json.coordinator.name === "orchestrator" || live.json.coordinator.orchestratorName === "orchestrator"));
+check("web: POST /api/launch unset reasoning not echoed", live.json && live.json.workers[0].reasoning === undefined);
 run(["spawn-kill", "--from", "orchestrator", "--token", leadTok, "--to", "ww1"]);
+const liveReason = await httpCall(webBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "opencode", model: "test/model", reasoning: "high", to: "ww2", body: "quick check" });
+check("web: POST /api/launch live carries reasoning", liveReason.status === 200 && liveReason.json && liveReason.json.workers && liveReason.json.workers.length === 1 && liveReason.json.workers[0].reasoning === "high");
+run(["spawn-kill", "--from", "orchestrator", "--token", leadTok, "--to", "ww2"]);
 
 // ---- loopback operator auto-provision & /api/operator-creds ----
 const boardLoop = fs.mkdtempSync(path.join(os.tmpdir(), "cb-loopback-"));
@@ -166,14 +182,23 @@ check("relay: /healthz carries advertisedRoutes", hz.status === 200 && Array.isA
 
 const sec = { "x-crewbus-secret": secret };
 const rDry = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", body: "scope it", dryRun: true }, sec);
-check("relay: POST /api/launch dry-run 200", rDry.status === 200 && rDry.json && rDry.json.dryRun === true);
+check("relay: POST /api/launch dry-run 200", rDry.status === 200 && rDry.json && rDry.json.dryRun === true && rDry.json.plan && rDry.json.plan.reasoning === undefined);
+const rDryReason = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", reasoning: "low,high", body: "scope it", count: 2, dryRun: true }, sec);
+check("relay: POST /api/launch dry-run carries reasoning plan", rDryReason.status === 200 && rDryReason.json && rDryReason.json.plan && rDryReason.json.plan.reasoning === "low,high" && JSON.stringify(rDryReason.json.plan.reasonings) === JSON.stringify(["low", "high"]));
+const rBadReason = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", reasoning: ",", body: "x", dryRun: true }, sec);
+check("relay: POST /api/launch invalid reasoning 400", rBadReason.status === 400 && (rBadReason.json.errors || []).some((e) => e.includes("invalid reasoning")));
+const rCursorReason = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "cursor", reasoning: "high", body: "x", dryRun: true }, sec);
+check("relay: POST /api/launch cursor reasoning without model 400", rCursorReason.status === 400 && (rCursorReason.json.errors || []).some((e) => e.includes("cursor reasoning requires a model")));
 
 const rNoAuth = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "grok", body: "x", dryRun: true });
 check("relay: POST /api/launch without secret refused", rNoAuth.status === 401 || rNoAuth.status === 403);
 
 const rLive = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "opencode", to: "rw1", body: "remote check" }, sec);
-check("relay: POST /api/launch live boots via remote core", rLive.status === 200 && rLive.json && Array.isArray(rLive.json.results) && rLive.json.results.length === 1);
+check("relay: POST /api/launch live boots via remote core", rLive.status === 200 && rLive.json && Array.isArray(rLive.json.results) && rLive.json.results.length === 1 && rLive.json.results[0].reasoning === undefined);
 run(["spawn-kill", "--from", "orchestrator", "--token", leadTok, "--to", "rw1"]);
+const rLiveReason = await httpCall(relayBase, "POST", "/api/launch", { from: "orchestrator", token: leadTok, harness: "opencode", model: "test/model", reasoning: "low,high", to: "rw2,rw3", body: "remote reasoning check" }, sec);
+check("relay: POST /api/launch live carries reasoning per worker", rLiveReason.status === 200 && rLiveReason.json && rLiveReason.json.results && rLiveReason.json.results[0].reasoning === "low" && rLiveReason.json.results[1].reasoning === "high" && !rLiveReason.json.results.some((r) => r.error));
+run(["spawn-kill", "--from", "orchestrator", "--token", leadTok, "--to", "rw2,rw3"]);
 relay.kill();
 
 // ---- relay gate: no --allow-remote-spawn -> 403 ----

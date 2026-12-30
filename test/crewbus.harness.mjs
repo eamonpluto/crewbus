@@ -27,7 +27,7 @@ if (process.platform === "win32") {
 }
 process.env.PATH = `${shimDir}${path.delimiter}${process.env.PATH || ""}`;
 process.env.OPENCODE_EXE = "";
-import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, applyClaudePermissionEnv, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, opencodeStorageStatus, parseOpencodeMajorVersion, resolveOpencodeMajorVersion, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
+import { buildSpawnTarget, buildSpawnPrompt, buildCrewContext, buildRespawnTarget, buildRespawnBrief, applyClaudePermissionEnv, extractHarnessSessionId, isPidStale, readWorkerSession, syncWorkerSession, workerStatus, bootWorker, pidStartTime, parsePsEtime, probeOpencodeStorage, opencodeStorageStatus, parseOpencodeMajorVersion, resolveOpencodeMajorVersion, resolveOpencodeExe, resolveHarnessExe, parseModelList, modelForIndex, modelListErrors, parseReasoningList, reasoningForIndex, reasoningListErrors, reasoningTargetError, applyCursorReasoning, qwenSystemSettingsPath, qwenSystemDefaultsPath, qwenReasoningOverlayPath, writeQwenReasoningOverlay, deepSeekProjectOverlayPath, deepSeekModelOverlayPath, writeDeepSeekModelOverlay } from "../bin/lib/spawn.js";
 import { mergeAgentDoc } from "../bin/lib/identity.js";
 import { boardSnapshot } from "../bin/lib/web.js";
 import { ensureBoard } from "../bin/lib/store.js";
@@ -565,6 +565,13 @@ check("models: undefined/blank empty", parseModelList(undefined).length === 0 &&
 check("models: index cycles", modelForIndex(["a", "b"], 0) === "a" && modelForIndex(["a", "b"], 2) === "a" && modelForIndex(["a", "b"], 3) === "b");
 check("models: empty -> undefined", modelForIndex([], 0) === undefined);
 check("models: too long flagged", modelListErrors(["x".repeat(101)]).length === 1 && modelListErrors(["ok"]).length === 0);
+check("models: bracketed params keep commas in one entry", JSON.stringify(parseModelList("cursor/claude[context=1m,effort=high],gpt-5")) === JSON.stringify(["cursor/claude[context=1m,effort=high]", "gpt-5"]));
+check("reasoning: comma list parsed + trimmed", JSON.stringify(parseReasoningList("low, high ,max")) === JSON.stringify(["low", "high", "max"]));
+check("reasoning: array accepted", JSON.stringify(parseReasoningList(["low", " high "])) === JSON.stringify(["low", "high"]));
+check("reasoning: undefined/blank empty", parseReasoningList(undefined).length === 0 && parseReasoningList("").length === 0);
+check("reasoning: index cycles", reasoningForIndex(["low", "high"], 0) === "low" && reasoningForIndex(["low", "high"], 2) === "low" && reasoningForIndex(["low", "high"], 3) === "high");
+check("reasoning: empty -> undefined", reasoningForIndex([], 0) === undefined);
+check("reasoning: too long flagged", reasoningListErrors(["x".repeat(101)]).length === 1 && reasoningListErrors(["high"]).length === 0);
 
 // ------------------------------------------------------- harness session-id capture (respawn slice 1)
 const tO = buildSpawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
@@ -607,9 +614,11 @@ const tDsModel = buildSpawnTarget({ harness: "deepseek", cwd: dsRoot, root: dsRo
 const patchIdx = tDsModel.args.indexOf("--patch");
 check("capture: deepseek model overlay arg", dsModelPath && tDsModel.args[patchIdx + 1] === dsModelPath && !tDsModel.args.includes("--model"));
 check("capture: deepseek dry target does not write overlay", !fs.existsSync(dsModelPath));
+const dsModelOnlyPath = deepSeekModelOverlayPath(dsRoot, "deepseek-v4-pro");
 const dsOverlayWritten = writeDeepSeekModelOverlay(dsRoot, "deepseek-v4-pro");
 const dsOverlayText = fs.readFileSync(dsOverlayWritten, "utf8");
-check("capture: deepseek model overlay replaces full row", dsOverlayText.includes("id: agent-default-model") && dsOverlayText.includes('provider: "deepseek-official"') && dsOverlayText.includes('model: "deepseek-v4-pro"'));
+check("capture: deepseek model-only path keeps historical hash", dsModelOnlyPath === path.join(dsRoot, "logs", "dsh-overlays", `model-${crypto.createHash("sha256").update("deepseek-v4-pro").digest("hex").slice(0, 16)}.yml`));
+check("capture: deepseek model overlay nested config row", dsOverlayText === `- id: agent-default-model\n  config:\n    provider: "deepseek-official"\n    model: "deepseek-v4-pro"\n`);
 check("capture: deepseek JSONL session event", extractHarnessSessionId("deepseek", JSON.stringify({ type: "session", sessionId: "session-abc", cwd: "/tmp" }) + "\n" + JSON.stringify({ type: "text", text: "hi" })) === "session-abc");
 const dsRes = resolveHarnessExe("deepseek");
 check("capture: deepseek dsh resolver", dsRes ? (tDs.shell === false && tDs.exe === dsRes) : (tDs.shell === true && tDs.exe === "dsh"));
@@ -833,6 +842,197 @@ const briefG = buildRespawnBrief({ name: "w", attempt: 1, origPromptPath: "/l/w.
 check("respawn: opencode brief fresh", briefG.includes("fresh session"));
 const briefO = buildRespawnBrief({ name: "w", attempt: 1, origPromptPath: "/l/w.prompt.md", briefId: "msg-1", harnessSessionId: null, harness: "opencode", orchestrator: "orchestrator" });
 check("respawn: opencode fresh brief wording", briefO.includes("fresh session (opencode session id could not be captured") && !briefO.includes("prior context intact") && briefO.includes("checkpoints are your memory"));
+
+// ------------------------------------------------------- reasoning selection
+const rClaude = buildSpawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+check("reasoning: claude --effort <level>", rClaude.args.includes("--effort") && rClaude.args[rClaude.args.indexOf("--effort") + 1] === "high");
+const rClaudeUnset = buildSpawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: claude unset omits --effort", !rClaudeUnset.args.includes("--effort"));
+const rCodex = buildSpawnTarget({ harness: "codex", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", model: "gpt-6", reasoning: "medium" });
+check("reasoning: codex exec --effort <level>", rCodex.args.includes("--effort") && rCodex.args[rCodex.args.indexOf("--effort") + 1] === "medium");
+const rCodexUnset = buildSpawnTarget({ harness: "codex", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", model: "gpt-6" });
+check("reasoning: codex unset omits --effort", !rCodexUnset.args.includes("--effort"));
+const rGrok = buildSpawnTarget({ harness: "grok", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "xhigh" });
+check("reasoning: grok --reasoning-effort <level>", rGrok.args.includes("--reasoning-effort") && rGrok.args[rGrok.args.indexOf("--reasoning-effort") + 1] === "xhigh");
+const rGrokUnset = buildSpawnTarget({ harness: "grok", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: grok unset omits --reasoning-effort", !rGrokUnset.args.includes("--reasoning-effort"));
+const rAgy = buildSpawnTarget({ harness: "antigravity", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "low" });
+check("reasoning: antigravity --effort <level>", rAgy.args.includes("--effort") && rAgy.args[rAgy.args.indexOf("--effort") + 1] === "low");
+const rAgyUnset = buildSpawnTarget({ harness: "antigravity", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: antigravity unset omits --effort", !rAgyUnset.args.includes("--effort"));
+
+// cursor: effort lives inside model[...] and requires a model
+let cursorNoModel = false;
+try {
+  buildSpawnTarget({ harness: "cursor", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+} catch (e) {
+  cursorNoModel = /cursor reasoning requires a model/.test(String((e && e.message) || e));
+}
+check("reasoning: cursor without model refused clearly", cursorNoModel && !!reasoningTargetError("cursor", "high", undefined));
+const rCursor = buildSpawnTarget({ harness: "cursor", model: "claude-4", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+check("reasoning: cursor merges effort into bare model", rCursor.args[rCursor.args.indexOf("--model") + 1] === "claude-4[effort=high]");
+const rCursorExisting = buildSpawnTarget({ harness: "cursor", model: "claude-4[context=1m,effort=low,fast=false]", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+check("reasoning: cursor replaces existing effort in params", rCursorExisting.args[rCursorExisting.args.indexOf("--model") + 1] === "claude-4[context=1m,effort=high,fast=false]");
+check("reasoning: cursor apply helper preserves other params", applyCursorReasoning("m[a=1,b=2]", "low") === "m[a=1,b=2,effort=low]");
+const rCursorUnset = buildSpawnTarget({ harness: "cursor", model: "claude-4[context=1m]", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: cursor unset leaves model untouched", rCursorUnset.args[rCursorUnset.args.indexOf("--model") + 1] === "claude-4[context=1m]");
+
+// opencode: unknown/v1 uses --variant; v2 merges #variant into -m
+const rOcV1 = buildSpawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+check("reasoning: opencode v1/unknown uses standalone --variant", rOcV1.args.includes("--variant") && rOcV1.args[rOcV1.args.indexOf("--variant") + 1] === "high");
+const rOcV1Model = buildSpawnTarget({ harness: "opencode", model: "provider/model", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+check("reasoning: opencode v1 keeps -m and adds --variant", rOcV1Model.args[rOcV1Model.args.indexOf("-m") + 1] === "provider/model" && rOcV1Model.args[rOcV1Model.args.indexOf("--variant") + 1] === "high");
+const rOcUnset = buildSpawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: opencode unset omits --variant", !rOcUnset.args.includes("--variant"));
+if (process.platform !== "win32") {
+  const rOcDir = fs.mkdtempSync(path.join(os.tmpdir(), "cb-oc-reason-"));
+  const rOcV2Exe = path.join(rOcDir, "oc-v2");
+  fs.writeFileSync(rOcV2Exe, `#!/bin/sh\necho "opencode v2.6.7"\n`);
+  fs.chmodSync(rOcV2Exe, 0o755);
+  const savedOcExe = process.env.OPENCODE_EXE;
+  try {
+    process.env.OPENCODE_EXE = rOcV2Exe;
+    check("reasoning: opencode v2 target error without model", /opencode v2 reasoning requires a model/.test(String(reasoningTargetError("opencode", "high", undefined) || "")));
+    let ocV2NoModel = false;
+    try {
+      buildSpawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+    } catch (e) {
+      ocV2NoModel = /opencode v2 reasoning requires a model/.test(String((e && e.message) || e));
+    }
+    check("reasoning: opencode v2 refuses reasoning without model", ocV2NoModel);
+    const rOcV2 = buildSpawnTarget({ harness: "opencode", model: "provider/model", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+    check("reasoning: opencode v2 merges #variant into -m", rOcV2.args[rOcV2.args.indexOf("-m") + 1] === "provider/model#high" && !rOcV2.args.includes("--variant"));
+    const rOcV2Replace = buildSpawnTarget({ harness: "opencode", model: "provider/model#low", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p", reasoning: "high" });
+    check("reasoning: opencode v2 replaces existing variant", rOcV2Replace.args[rOcV2Replace.args.indexOf("-m") + 1] === "provider/model#high");
+    const rOcV2Unset = buildSpawnTarget({ harness: "opencode", model: "provider/model", cwd: "/tmp", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+    check("reasoning: opencode v2 unset leaves -m untouched", rOcV2Unset.args[rOcV2Unset.args.indexOf("-m") + 1] === "provider/model" && !rOcV2Unset.args.includes("--variant"));
+    const rOcV2Respawn = buildRespawnTarget({ harness: "opencode", model: "provider/model", reasoning: "high", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "SID" });
+    check("reasoning: opencode v2 respawn carries #variant", rOcV2Respawn.args[rOcV2Respawn.args.indexOf("-m") + 1] === "provider/model#high" && rOcV2Respawn.args.includes("--session"));
+  } finally {
+    if (savedOcExe === undefined) delete process.env.OPENCODE_EXE;
+    else process.env.OPENCODE_EXE = savedOcExe;
+    fs.rmSync(rOcDir, { recursive: true, force: true });
+  }
+}
+
+// qwen: settings overlay env via QWEN_CODE_SYSTEM_SETTINGS_PATH (no CLI flag)
+const rQRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cb-qwen-reason-"));
+const rQTarget = buildSpawnTarget({ harness: "qwen", cwd: "/tmp", root: rQRoot, model: "qwen3.8-max", reasoning: "high", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+const rQOverlay = qwenReasoningOverlayPath(rQRoot, "high");
+check("reasoning: qwen target carries overlay env, no CLI flag", !!rQTarget.env && rQTarget.env.QWEN_CODE_SYSTEM_SETTINGS_PATH === rQOverlay && rQTarget.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH === qwenSystemDefaultsPath(process.env) && !rQTarget.args.some((a) => /effort/i.test(a)));
+check("reasoning: qwen dry target writes no overlay", !fs.existsSync(rQOverlay));
+const rQUnset = buildSpawnTarget({ harness: "qwen", cwd: "/tmp", root: rQRoot, name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: qwen unset omits overlay env", !rQUnset.env);
+let qwenNoRoot = false;
+try {
+  buildSpawnTarget({ harness: "qwen", cwd: "/tmp", reasoning: "high", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+} catch (e) {
+  qwenNoRoot = /requires a board root/.test(String((e && e.message) || e));
+}
+check("reasoning: qwen reasoning requires board root", qwenNoRoot);
+const rQRespawn = buildRespawnTarget({ harness: "qwen", root: rQRoot, reasoning: "high", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "SID" });
+check("reasoning: qwen respawn carries overlay env", !!rQRespawn.env && rQRespawn.env.QWEN_CODE_SYSTEM_SETTINGS_PATH === rQOverlay && rQRespawn.args.includes("--resume"));
+const savedQwenSettings = process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH;
+const savedQwenDefaults = process.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH;
+try {
+  const qBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "cb-qwen-base-"));
+  const qBaseSettings = path.join(qBaseDir, "system-settings.json");
+  fs.writeFileSync(qBaseSettings, JSON.stringify({ ui: { theme: "x" }, model: { name: "qwen3.8-max", reasoningEffort: "low" } }), "utf8");
+  process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH = qBaseSettings;
+  delete process.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH;
+  check("reasoning: qwen honors settings path override", qwenSystemSettingsPath(process.env) === qBaseSettings);
+  check("reasoning: qwen defaults path defaults beside settings", qwenSystemDefaultsPath(process.env) === path.join(qBaseDir, "system-defaults.json"));
+  const qCustomDefaults = path.join(qBaseDir, "custom-defaults.json");
+  process.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH = qCustomDefaults;
+  check("reasoning: qwen honors defaults path override", qwenSystemDefaultsPath(process.env) === qCustomDefaults);
+  const qWritten = writeQwenReasoningOverlay(rQRoot, "high");
+  const qDoc = JSON.parse(fs.readFileSync(qWritten, "utf8"));
+  check("reasoning: qwen overlay merges base settings + sets effort", qWritten === rQOverlay && qDoc.ui.theme === "x" && qDoc.model.name === "qwen3.8-max" && qDoc.model.reasoningEffort === "high");
+  check("reasoning: qwen overlay leaves base settings untouched", JSON.parse(fs.readFileSync(qBaseSettings, "utf8")).model.reasoningEffort === "low");
+  const rQTargetCustom = buildSpawnTarget({ harness: "qwen", cwd: "/tmp", root: rQRoot, reasoning: "high", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+  check("reasoning: qwen target env follows custom defaults path", rQTargetCustom.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH === qCustomDefaults);
+  fs.rmSync(qBaseDir, { recursive: true, force: true });
+} finally {
+  if (savedQwenSettings === undefined) delete process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH;
+  else process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH = savedQwenSettings;
+  if (savedQwenDefaults === undefined) delete process.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH;
+  else process.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH = savedQwenDefaults;
+  fs.rmSync(rQRoot, { recursive: true, force: true });
+}
+
+// deepseek: nested config overlay row; reasoning-only uses deepseek-flash
+const dsReasonOnlyPath = deepSeekModelOverlayPath(dsRoot, undefined, "high");
+const dsModelReasonPath = deepSeekModelOverlayPath(dsRoot, "deepseek-v4-pro", "high");
+check("reasoning: deepseek overlay paths distinct per variant", !!dsReasonOnlyPath && dsReasonOnlyPath !== dsModelOnlyPath && dsReasonOnlyPath !== dsModelReasonPath && dsModelReasonPath !== dsModelOnlyPath);
+const rDsReasonOnly = buildSpawnTarget({ harness: "deepseek", cwd: dsRoot, root: dsRoot, reasoning: "high", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+check("reasoning: deepseek reasoning-only adds overlay patch", rDsReasonOnly.args[rDsReasonOnly.args.indexOf("--patch") + 1] === dsReasonOnlyPath && !rDsReasonOnly.args.includes("--model"));
+check("reasoning: deepseek dry target writes no overlay", !fs.existsSync(dsReasonOnlyPath));
+const dsReasonOnlyText = fs.readFileSync(writeDeepSeekModelOverlay(dsRoot, undefined, "high"), "utf8");
+check("reasoning: deepseek reasoning-only overlay nested default model", dsReasonOnlyText === `- id: agent-default-model\n  config:\n    provider: "deepseek-official"\n    model: "deepseek-flash"\n    reasoningEffort: "high"\n`);
+const dsModelReasonText = fs.readFileSync(writeDeepSeekModelOverlay(dsRoot, "deepseek-v4-pro", "high"), "utf8");
+check("reasoning: deepseek reasoning overlay keeps chosen model", dsModelReasonText === `- id: agent-default-model\n  config:\n    provider: "deepseek-official"\n    model: "deepseek-v4-pro"\n    reasoningEffort: "high"\n`);
+let dsNoRoot = false;
+try {
+  buildSpawnTarget({ harness: "deepseek", cwd: "/tmp", reasoning: "high", name: "w", promptPath: "/tmp/x.md", prompt: "p" });
+} catch (e) {
+  dsNoRoot = /requires a board root/.test(String((e && e.message) || e));
+}
+check("reasoning: deepseek reasoning requires board root", dsNoRoot);
+
+// respawn target carries reasoning flags
+const rRtClaude = buildRespawnTarget({ harness: "claude", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "SID", reasoning: "high" });
+check("reasoning: claude respawn keeps --effort", rRtClaude.args.includes("--resume") && rRtClaude.args[rRtClaude.args.indexOf("--effort") + 1] === "high");
+const rRtCodex = buildRespawnTarget({ harness: "codex", model: "m1", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "SID", reasoning: "medium" });
+check("reasoning: codex respawn keeps --effort before resume", rRtCodex.args[rRtCodex.args.indexOf("--effort") + 1] === "medium" && rRtCodex.args.indexOf("--effort") < rRtCodex.args.indexOf("resume"));
+const rRtDs = buildRespawnTarget({ harness: "deepseek", cwd: dsRoot, root: dsRoot, reasoning: "high", name: "w", promptPath: "/p.md", prompt: "c", sessionId: "session-SID" });
+check("reasoning: deepseek respawn uses reasoning overlay patch", rRtDs.args[rRtDs.args.indexOf("--patch") + 1] === dsReasonOnlyPath && rRtDs.args.includes("--session-id"));
+
+// boot-side overlay writes + env propagation (POSIX shims; no real harness)
+if (process.platform !== "win32") {
+  const brRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cb-reason-boot-"));
+  const brD = ensureBoard(brRoot);
+  const brLog = path.join(brRoot, "logs");
+  const savedEnv = {};
+  for (const k of ["QWEN_EXE", "DEEPSEEK_EXE", "QWEN_CODE_SYSTEM_SETTINGS_PATH", "QWEN_CODE_SYSTEM_DEFAULTS_PATH"]) savedEnv[k] = process.env[k];
+  try {
+    delete process.env.QWEN_CODE_SYSTEM_SETTINGS_PATH;
+    delete process.env.QWEN_CODE_SYSTEM_DEFAULTS_PATH;
+    const qCap = path.join(brRoot, "qwen-env.txt");
+    const qShim = path.join(brRoot, "qwen-shim");
+    fs.writeFileSync(qShim, `#!/bin/sh\nprintf '%s\\n%s\\n' "$QWEN_CODE_SYSTEM_SETTINGS_PATH" "$QWEN_CODE_SYSTEM_DEFAULTS_PATH" > "${qCap}"\n`);
+    fs.chmodSync(qShim, 0o755);
+    process.env.QWEN_EXE = qShim;
+    bootWorker(brD, { harness: "qwen", cwd: brRoot, root: brRoot, model: "qwen3.8-max", reasoning: "high" }, { to: "qb1", id: "msg-qb1", from: "lead", body: "b", logDir: brLog });
+    let qCapText = "";
+    for (let i = 0; i < 60; i++) {
+      try { qCapText = fs.readFileSync(qCap, "utf8"); } catch {}
+      if (qCapText.trim() && qCapText.trim().split(/\r?\n/).length >= 2) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const qCapLines = qCapText.trim() ? qCapText.trim().split(/\r?\n/) : [];
+    const qBootDoc = JSON.parse(fs.readFileSync(qwenReasoningOverlayPath(brRoot, "high"), "utf8"));
+    check("reasoning: qwen boot writes overlay + passes env", qCapLines.length === 2 && qCapLines[0] === qwenReasoningOverlayPath(brRoot, "high") && qCapLines[1] === qwenSystemDefaultsPath(process.env) && qBootDoc.model.reasoningEffort === "high");
+    check("reasoning: qwen boot records reasoning", readWorkerSession(brD, "qb1").reasoning === "high" && readWorkerSession(brD, "qb1").model === "qwen3.8-max");
+    const dShim = path.join(brRoot, "dsh-shim");
+    fs.writeFileSync(dShim, `#!/bin/sh\nexit 0\n`);
+    fs.chmodSync(dShim, 0o755);
+    process.env.DEEPSEEK_EXE = dShim;
+    bootWorker(brD, { harness: "deepseek", cwd: brRoot, root: brRoot, model: "deepseek-v4-pro", reasoning: "medium" }, { to: "db1", id: "msg-db1", from: "lead", body: "b", logDir: brLog });
+    const dsBootFile = deepSeekModelOverlayPath(brRoot, "deepseek-v4-pro", "medium");
+    const dsBootText = fs.existsSync(dsBootFile) ? fs.readFileSync(dsBootFile, "utf8") : "";
+    check("reasoning: deepseek boot writes nested overlay", dsBootText === `- id: agent-default-model\n  config:\n    provider: "deepseek-official"\n    model: "deepseek-v4-pro"\n    reasoningEffort: "medium"\n`);
+    check("reasoning: deepseek boot records reasoning", readWorkerSession(brD, "db1").reasoning === "medium" && readWorkerSession(brD, "db1").model === "deepseek-v4-pro");
+    await new Promise((r) => setTimeout(r, 100));
+  } finally {
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    for (let i = 0; i < 10; i++) {
+      try { fs.rmSync(brRoot, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
+    }
+  }
+}
 const briefR2 = buildRespawnBrief({ name: "w", attempt: 1, origPromptPath: "/l/w.prompt.md", briefId: "msg-1", harnessSessionId: "SID", harness: "opencode", orchestrator: "orchestrator" });
 check("respawn: opencode resumed brief unchanged", briefR2.includes("resumed opencode session SID") && briefR2.includes("prior context intact"));
 const rtNoF = buildRespawnTarget({ harness: "opencode", cwd: "/tmp", name: "w", promptPath: "/p.md", prompt: "c", sessionId: null });
@@ -1040,8 +1240,9 @@ const rsp = mkproj();
 run(["cli", "init", "--harness", "opencode"], rsp.e, rsp.p);
 run(["cli", "orchestrator", "init"], rsp.e, rsp.p);
 run(["cli", "register", "--from", "work1"], rsp.e, rsp.p);
-run(["cli", "spawn", "--harness", "opencode", "--to", "rs1", "--body", "sleep brief"], rsp.e, rsp.p);
+run(["cli", "spawn", "--harness", "opencode", "--to", "rs1", "--model", "m1", "--reasoning", "high", "--body", "sleep brief"], rsp.e, rsp.p);
 const rs1Doc = JSON.parse(fs.readFileSync(path.join(rsp.p, ".crewbus", "worker-sessions", "rs1.json"), "utf8"));
+check("respawn: spawn records model + reasoning", rs1Doc.model === "m1" && rs1Doc.reasoning === "high");
 rs1Doc.harnessSessionId = "ses-12345";
 rs1Doc.idSource = "test";
 fs.writeFileSync(path.join(rsp.p, ".crewbus", "worker-sessions", "rs1.json"), JSON.stringify(rs1Doc));
@@ -1060,6 +1261,7 @@ mustFail("respawn: unknown worker refused", ["respawn", "--from", "orchestrator"
 mustFail("respawn: multi --to refused", ["respawn", "--from", "orchestrator", "--to", "rs1,rs2"]);
 const dryRs = run(["cli", "respawn", "--from", "orchestrator", "--to", "rs1", "--dry-run"], rsp.e, rsp.p);
 check("respawn: dry-run previews", dryRs.includes("would respawn rs1") && dryRs.includes("catch-up brief"));
+check("respawn: dry-run reuses stored model + reasoning", dryRs.includes("-m m1") && dryRs.includes("--variant high"));
 run(["cli", "spawn-kill", "--from", "orchestrator", "--to", "rs1"], rsp.e, rsp.p);
 // Simulate a long-lived worker: the recycled-pid guard must not confuse the
 // new pid with a stranger just because the original spawn was long ago.
@@ -1075,6 +1277,7 @@ const r1 = run(["cli", "respawn", "--from", "orchestrator", "--to", "rs1", "--fr
 check("respawn: reboots dead worker", r1.includes("respawned rs1") && r1.includes("attempt 1") && r1.includes("fresh boot"));
 const rdoc = JSON.parse(fs.readFileSync(rs1WsPath, "utf8"));
 check("respawn: binding attempt counted", rdoc.respawnCount === 1 && typeof rdoc.spawnedPid === "number" && !!rdoc.lastRespawnAt);
+check("respawn: binding keeps stored model + reasoning", rdoc.model === "m1" && rdoc.reasoning === "high");
 check("respawn: worker-session spawnedAt refreshed", Date.parse(rdoc.spawnedAt) > Date.parse("2020-01-01T00:00:00.000Z"));
 const rstat = JSON.parse(run(["cli", "spawn-status", "--to", "rs1", "--json"], rsp.e, rsp.p))[0];
 check("respawn: status carries respawns", rstat.respawnCount === 1);
@@ -1334,7 +1537,7 @@ const waitPoolFile = async (exclude = [], tries = 60) => {
 // still mid-run when read — instant-exit workers would already be finished
 // on fast boxes (and linger ~60s on Windows detached shells), making any
 // mid-run snapshot assertion platform-flaky either way.
-const supA = bgCli(["pool", "--from", "orchestrator", "--count", "3", "--pool-size", "2", "--harness", "opencode", "--prefix", "plw", "--body", "pool brief", "--json"], "supA.log");
+const supA = bgCli(["pool", "--from", "orchestrator", "--count", "3", "--pool-size", "2", "--harness", "opencode", "--prefix", "plw", "--model", "m1,m2", "--reasoning", "low,high", "--body", "pool brief", "--json"], "supA.log");
 const poolId = await waitPoolFile();
 check("pool: one state file", !!poolId);
 const poolFiles = poolId ? [poolId + ".json"] : [];
@@ -1342,6 +1545,10 @@ const pst = await waitPoolState(poolId, (st) => st.launched === 2);
 check("pool: resumable schema", !!pst && Array.isArray(pst.queue) && pst.queue.length === 3 && pst.cursor === 2 && pst.idByName && Object.keys(pst.idByName).length === 3 && !!pst.spawnOpts && pst.body === "pool brief");
 check("pool: results carry prompt", !!pst && (pst.results || []).every((r) => r.error || r.promptPath));
 check("pool: launched pair", !!pst && pst.launched === 2);
+check("pool: state persists model + reasoning lists", !!pst && JSON.stringify(pst.spawnOpts.models) === JSON.stringify(["m1", "m2"]) && JSON.stringify(pst.spawnOpts.reasonings) === JSON.stringify(["low", "high"]));
+const plw1 = JSON.parse(fs.readFileSync(path.join(pl.p, ".crewbus", "worker-sessions", "plw-1.json"), "utf8"));
+const plw2 = JSON.parse(fs.readFileSync(path.join(pl.p, ".crewbus", "worker-sessions", "plw-2.json"), "utf8"));
+check("pool: workers get cycled model + reasoning", plw1.model === "m1" && plw1.reasoning === "low" && plw2.model === "m2" && plw2.reasoning === "high");
 stopBg(supA);
 const plMustFail = (label, args) => {
   let bad = false;
@@ -1383,7 +1590,7 @@ plMustFail("pool-resume: finished refused", ["pool-resume", "--from", "orchestra
 // Pool C (adopt + relaunch): supervisor dies with one live worker; resume
 // adopts it, then a kill triggers the second boot — all transitions forced,
 // no natural-exit waits.
-const supC = bgCli(["pool", "--from", "orchestrator", "--count", "2", "--pool-size", "1", "--harness", "opencode", "--prefix", "plr", "--body", "sleep crew"], "supC.log");
+const supC = bgCli(["pool", "--from", "orchestrator", "--count", "2", "--pool-size", "1", "--harness", "opencode", "--prefix", "plr", "--model", "m1,m2", "--reasoning", "low,high", "--body", "sleep crew"], "supC.log");
 const resumeId = await waitPoolFile([poolFiles[0], resumeIdB + ".json"]);
 check("pool C: state file appears", !!resumeId);
 const cBooted = resumeId ? await waitPoolState(resumeId, (st) => st.launched >= 1) : null;
@@ -1396,6 +1603,9 @@ check("pool-resume: relaunches after kill", await waitForLog("supR.log", "spawne
 const rst = await waitPoolState(resumeId, (st) => st && st.results && st.results.some((r) => r.to === "plr-2"));
 stopBg(supR);
 check("pool-resume: adopted once, second booted", !!rst && rst.results.filter((r) => r.to === "plr-1").length === 1 && rst.results.filter((r) => r.to === "plr-2").length === 1 && rst.results.some((r) => r.to === "plr-2" && r.resumed === true) && !rst.finishedAt && rst.done === 1);
+const plr1Doc = JSON.parse(fs.readFileSync(path.join(pl.p, ".crewbus", "worker-sessions", "plr-1.json"), "utf8"));
+const plr2Doc = JSON.parse(fs.readFileSync(path.join(pl.p, ".crewbus", "worker-sessions", "plr-2.json"), "utf8"));
+check("pool-resume: relaunch keeps cycled reasoning", plr1Doc.model === "m1" && plr1Doc.reasoning === "low" && plr2Doc.model === "m2" && plr2Doc.reasoning === "high");
 check("pool-resume: killed supervisor holds lock", fs.existsSync(path.join(pl.p, ".crewbus", "locks", crypto.createHash("sha256").update(`pool/${resumeId}`).digest("hex").slice(0, 16) + ".json")));
 // reconcile: stale pid (live test-process pid + ancient spawn) reads dead
 fs.writeFileSync(path.join(pl.p, ".crewbus", "agents", "stalew.json"), JSON.stringify({ name: "stalew", spawnedPid: process.pid, spawnedBy: "plboss", spawnedAt: "2020-01-01T00:00:00.000Z", briefId: "b-s" }));

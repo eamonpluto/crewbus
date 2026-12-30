@@ -201,6 +201,9 @@ terminates everything when the whole run is lost.
   prompt can't attach files). Refuses live workers unless `--force`
   (kills first, own-crew scoped like `spawn-kill`); refuses unknown,
   never-captured, and pre-capture-era workers with re-brief guidance.
+  The binding also persists the worker's model and reasoning selection, so
+  the respawned command reproduces them (and qwen/deepseek overlays are
+  regenerated) without repeating `--model`/`--reasoning`.
   Attempts count on the binding; `--dry-run` previews. Orchestrator-only.
 
 ## Poll discipline (long runs)

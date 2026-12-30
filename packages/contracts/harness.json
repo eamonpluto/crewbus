@@ -15,8 +15,9 @@
       "resume": true,
       "capabilities": { "jsonLog": true, "preassign": false, "compactionHook": "verified", "autoModes": ["auto-approve"] },
       "permissionMap": { "supervised": "default prompts", "autoEdits": "not offered — supervised + note", "auto": "--auto (auto-approve non-denied)", "full": "--auto --i-understand-danger" },
-      "spawnArgs": "run --file <brief> --format json [--dir <cwd> on v1 only]",
-      "resumeArgs": "run --session <id> --file <brief|catchup> --format json [--dir <cwd> on v1 only]"
+      "reasoning": "v2: -m <model>#<level> (requires model); v1/unknown: --variant <level>",
+      "spawnArgs": "run --file <brief> --format json [--dir <cwd> on v1 only] [--variant <level> on v1] [-m <model>#<level> on v2]",
+      "resumeArgs": "run --session <id> --file <brief|catchup> --format json [--dir <cwd> on v1 only] [--variant <level> on v1] [-m <model>#<level> on v2]"
     },
     {
       "driver": "claude",
@@ -29,8 +30,9 @@
       "resume": true,
       "capabilities": { "jsonLog": true, "preassign": true, "preassignFlag": "--session-id", "compactionHook": "verified", "autoModes": ["unattended -p", "CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1"] },
       "permissionMap": { "supervised": "default prompts", "autoEdits": "acceptEdits middle ground where supported", "auto": "unattended -p + --dangerously-skip-permissions + CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS=1 (env cleared for non-auto)", "full": "--auto --i-understand-danger" },
-      "spawnArgs": "-p --output-format json --session-id <uuid> < brief",
-      "resumeArgs": "-p --resume <id> (+ CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1); never --session-id with --resume"
+      "reasoning": "--effort <level> (low|medium|high|xhigh|max)",
+      "spawnArgs": "-p --output-format json --session-id <uuid> [--model <model>] [--effort <level>] < brief",
+      "resumeArgs": "-p --resume <id> [--model <model>] [--effort <level>] (+ CLAUDE_CODE_RESUME_INTERRUPTED_TURN=1); never --session-id with --resume"
     },
     {
       "driver": "codex",
@@ -43,8 +45,9 @@
       "resume": true,
       "capabilities": { "jsonLog": true, "preassign": false, "compactionHook": "verified", "autoModes": ["approval-policy driven"] },
       "permissionMap": { "supervised": "default approval_policy", "autoEdits": "acceptEdits-class where supported", "auto": "--auto equivalent", "full": "--auto --i-understand-danger" },
-      "spawnArgs": "exec --json <parent opts> \"<brief inline>\"",
-      "resumeArgs": "exec <parent opts> resume <id> \"<catchup inline>\""
+      "reasoning": "exec --effort <level>",
+      "spawnArgs": "exec --json [--model <model>] [--effort <level>] <parent opts> \"<brief inline>\"",
+      "resumeArgs": "exec [--model <model>] [--effort <level>] <parent opts> resume <id> \"<catchup inline>\""
     },
     {
       "driver": "grok",
@@ -57,8 +60,9 @@
       "resume": true,
       "capabilities": { "jsonLog": true, "preassign": true, "preassignFlag": "-s", "compactionHook": "verified", "autoModes": ["--always-approve", "acceptEdits middle ground"] },
       "permissionMap": { "supervised": "default prompts (no auto-accept-edits offered)", "autoEdits": "not offered — supervised + note", "auto": "--always-approve or acceptEdits", "full": "--always-approve --i-understand-danger" },
-      "spawnArgs": "--prompt-file <brief> -s <uuid> --output-format json",
-      "resumeArgs": "--prompt-file <catchup> -r <id>"
+      "reasoning": "--reasoning-effort <level>",
+      "spawnArgs": "--prompt-file <brief> -s <uuid> --output-format json [--model <model>] [--reasoning-effort <level>]",
+      "resumeArgs": "--prompt-file <catchup> -r <id> [--model <model>] [--reasoning-effort <level>]"
     },
     {
       "driver": "antigravity",
@@ -72,8 +76,9 @@
       "resumeNote": "no stable conversation id on stdout; honestly unsupported until vendor emits one",
       "capabilities": { "jsonLog": false, "preassign": false, "compactionHook": "verified", "autoModes": ["--dangerously-skip-permissions"] },
       "permissionMap": { "supervised": "default --mode accept-edits + native approvals", "autoEdits": "--mode accept-edits", "auto": "--dangerously-skip-permissions (native approvals can still surface)", "full": "--dangerously-skip-permissions --i-understand-danger" },
-      "spawnArgs": "--print --mode accept-edits \"<brief inline>\"",
-      "resumeArgs": "-p \"<catchup>\" --conversation <id> (id rarely captured)"
+      "reasoning": "--effort <level> (none|low|medium|high|xhigh|max)",
+      "spawnArgs": "--print --mode accept-edits [--model <model>] [--effort <level>] \"<brief inline>\"",
+      "resumeArgs": "-p \"<catchup>\" --conversation <id> [--model <model>] [--effort <level>] (id rarely captured)"
     },
     {
       "driver": "cursor",
@@ -87,8 +92,9 @@
       "resumeNote": "id lives in stream-json; spawn uses plain print mode; honestly unsupported",
       "capabilities": { "jsonLog": false, "preassign": false, "compactionHook": "verified", "autoModes": ["--yolo"] },
       "permissionMap": { "supervised": "default prompts", "autoEdits": "not offered — supervised + note", "auto": "--auto adds --yolo", "full": "--yolo --i-understand-danger" },
-      "spawnArgs": "cursor-agent -p --force --trust \"<brief inline>\"",
-      "resumeArgs": "-p --force --resume <id> \"<catchup>\" (id rarely captured)"
+      "reasoning": "model[effort=<level>] (requires model; no standalone flag)",
+      "spawnArgs": "cursor-agent -p --force --trust [--model <model>[effort=<level>]] \"<brief inline>\"",
+      "resumeArgs": "-p --force --resume <id> [--model <model>[effort=<level>]] \"<catchup>\" (id rarely captured)"
     },
     {
       "driver": "qwen",
@@ -101,8 +107,9 @@
       "resume": true,
       "capabilities": { "jsonLog": true, "preassign": true, "preassignFlag": "--session-id", "compactionHook": "verified", "autoModes": ["-y", "--approval-mode yolo"] },
       "permissionMap": { "supervised": "default prompts", "autoEdits": "--approval-mode auto-edit", "auto": "--approval-mode auto or -y", "full": "-y --approval-mode yolo" },
-      "spawnArgs": "--output-format json -y --approval-mode yolo \"<brief inline>\"",
-      "resumeArgs": "--resume <id> \"<catchup inline>\""
+      "reasoning": "settings model.reasoningEffort via overlay at QWEN_CODE_SYSTEM_SETTINGS_PATH (no CLI flag)",
+      "spawnArgs": "--output-format json [--model <model>] -y --approval-mode yolo \"<brief inline>\" (QWEN_CODE_SYSTEM_SETTINGS_PATH=<overlay> when reasoning set)",
+      "resumeArgs": "--resume <id> [--model <model>] \"<catchup inline>\" (QWEN_CODE_SYSTEM_SETTINGS_PATH=<overlay> when reasoning set)"
     },
     {
       "driver": "deepseek",
@@ -120,8 +127,9 @@
         "auto": "--permission-mode danger-full-access --approval-policy never",
         "full": "--permission-mode danger-full-access --approval-policy never --i-understand-danger"
       },
-      "spawnArgs": "--profile headless [--patch <project>] [--patch <model>] --json --permission-mode <mode> --approval-policy <policy> < brief",
-      "resumeArgs": "--profile headless [--patch <project>] [--patch <model>] --json --permission-mode <mode> --approval-policy <policy> --session-id <id> < catchup"
+      "reasoning": "generated --patch overlay row config.reasoningEffort (reasoning-only uses default model deepseek-flash)",
+      "spawnArgs": "--profile headless [--patch <project>] [--patch <model/reasoning overlay>] --json --permission-mode <mode> --approval-policy <policy> < brief",
+      "resumeArgs": "--profile headless [--patch <project>] [--patch <model/reasoning overlay>] --json --permission-mode <mode> --approval-policy <policy> --session-id <id> < catchup"
     }
   ]
 }
