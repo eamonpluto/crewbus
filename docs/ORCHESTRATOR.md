@@ -11,3 +11,6 @@
 - The single control-plane agent on each board.
 - Automatically provisioned on spawn/launch as `orchestrator`.
 - Governs worker lifecycles, approvals, pairing, and task pooling.
+- Proposed deterministic supervisor/autostart/reboot recovery model:
+  [`ORCHESTRATOR_RESILIENCE_SPEC.md`](ORCHESTRATOR_RESILIENCE_SPEC.md) (design,
+  not yet implemented).

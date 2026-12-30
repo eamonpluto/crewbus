@@ -683,6 +683,8 @@ More docs: `docs/QUICKSTART.md` (5 min), `docs/TROUBLESHOOTING.md`
 `docs/CREWS.md` (weighted multi-relay dispatch) +
 `docs/SPLIT.md` (module map) + `docs/CONTROL_PLANE_SPEC.md` (control-plane
 spec: launch wizard, dashboard AppRoot, desktop/mobile shells) +
+`docs/ORCHESTRATOR_RESILIENCE_SPEC.md` + `docs/ORCHESTRATOR_RESILIENCE_TASKS.md`
+(proposed supervisor/reboot-resilience design and implementation checklist) +
 `docs/VERSION_SKEW.md` (relay capability matrix) + `docs/DESKTOP_SPIKE.md`
 `apps/mobile/README.md`
 (shell builds).

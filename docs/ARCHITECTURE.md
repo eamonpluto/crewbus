@@ -31,6 +31,8 @@ Every board operates with a two-role security and operational hierarchy:
    - May send direct messages, read inboxes, post to authorized member channels (`grp-<group>`), record artifacts, and request approvals.
    - Blocked (fail-closed 403) from executing control-plane commands.
 
+> **Proposed process resilience (design, not yet implemented):** a deterministic per-board supervisor daemon with durable crew manifests, native OS service autostart (systemd, launchd, Task Scheduler), and reboot reconciliation is specified in [`ORCHESTRATOR_RESILIENCE_SPEC.md`](ORCHESTRATOR_RESILIENCE_SPEC.md), with an ordered checklist in [`ORCHESTRATOR_RESILIENCE_TASKS.md`](ORCHESTRATOR_RESILIENCE_TASKS.md).
+
 ### 2.2 Frozen Contracts (`packages/contracts/`)
 The control plane is governed by frozen version 1 contracts:
 - `launch.json`: Request validation for `POST /api/launch` and `crewbus launch`.
