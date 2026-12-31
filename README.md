@@ -1,4 +1,4 @@
-# crewbus v12.0.0 — collaboration layer for AI coding agents
+# crewbus v13.0.0 — collaboration layer for AI coding agents
 
 [![CI](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml/badge.svg)](https://github.com/eamonpluto/crewbus/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/crewbus.svg)](https://www.npmjs.com/package/crewbus)
@@ -86,7 +86,7 @@ env overrides below.)
 Layout: `board.json`, `agents/<name>.json`, `dm/<recipient>/<id>.json`,
 `delivered/<recipient>/<id>.json` (push markers, written by the plugin).
 
-Versions: `package.json` (currently 12.0.0) is the source of truth for the
+Versions: `package.json` (currently 13.0.0) is the source of truth for the
 release version. `board.json`'s `version: 2` is the **board schema version**
 (a different number on purpose — do not "align" them). New to the project?
 Start with `docs/QUICKSTART.md` (5 minutes).
@@ -560,6 +560,17 @@ v1) pairs by QR scan, walks advertised + learned routes, and offers
 triage/approvals/launch/fleet cards with an offline outbox that only
 retries on explicit tap — sharing the tested `apps/mobile/api/` relay
 client and the runtime's auth/cache core.
+
+## Crash & reboot persistence (worker-auto + supervisor)
+
+Crewbus keeps `worker-auto` and board workers alive across crashes and full system reboots via three pieces:
+
+- **Deterministic supervisor reconciler** (`bin/lib/supervisor.js`): observes live lanes (including `worker-auto`), respawns crashed or missing workers with session resume when a `sessionId` is captured, and records sanitized events in the supervisor journal. Check state with `crewbus supervisor status [--json]`.
+- **OS-level service persistence** (`bin/lib/service.js`): runs `crewbus supervisor run --board <dir>` as a native background service so it comes back after a reboot:
+  - **Linux**: `systemd` unit (`crewbus-supervisor-<id>.service`)
+  - **macOS**: `launchd` plist (`io.crewbus.supervisor.<id>.plist`)
+  - **Windows**: Task Scheduler task (`schtasks`) + `.cmd` wrapper
+- **Reboot-safe PID & boot tracking** (`bin/lib/host.js`, `bin/lib/spawn.js`): every managed worker records `hostId` and `bootId`. After a reboot, `currentBootId()` and PID start-time checks ensure recycled OS PIDs are never mistaken for live workers.
 
 ## Apps & Dashboard
 

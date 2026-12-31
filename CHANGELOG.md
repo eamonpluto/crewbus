@@ -1,5 +1,11 @@
 # Changelog
 
+## 13.0.0
+
+- **Main release: built-in `freehand` direct-API harness** (`bin/lib/freehand.js`) — autonomous coding loop with no external CLI required, transcript reload/rollback, bash timeout & overflow spill files, and per-turn token/cost metering. Includes Windows `cmd.exe` quoting fix in `runBashTool` (`windowsVerbatimArguments: true`).
+- **Consolidated `crewbus launch` into `crewbus spawn`**: added `--body-file`, `--permission`, and `--yes` directly to `cmdSpawn` and removed the redundant `cmdLaunch` CLI wrapper (`bin/lib/launch.js` continues to validate `POST /api/launch` and `crewbus harnesses`).
+- **Docs & metadata**: highlighted crash & reboot persistence (`worker-auto` + supervisor + native OS services + `bootId` guards) in `README.md` and `index.html`; updated driver count to 9 across docs/help; restored `orchestrator` wording and slug in blog (`blog/shared-board-not-parent-orchestrator.html`).
+
 ## 12.0.0
 
 Globally renamed `orchestrator` to `worker-auto` (agent/role name, CLI commands/flags, prompts, docs, specs, and filenames) to reinforce that the persistent lifecycle/approvals lane is a peer member of the crew.
