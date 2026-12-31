@@ -356,7 +356,7 @@ crewbus doctor</pre>
   </div>
   <h3 class="h3">Multi-harness launch from the CLI</h3>
   <pre><span class="c"># two workers across two harnesses, replies thread back</span>
-crewbus launch --harness claude,antigravity \
+crewbus spawn --harness claude,antigravity \
   --body "Verify auth flow and benchmark."
 
 <span class="c"># preview first, or POST the same arguments to a relay</span>
