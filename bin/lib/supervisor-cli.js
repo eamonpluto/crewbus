@@ -2,7 +2,8 @@
 // Invoked from bin/crewbus.js via `case "supervisor": return await cmdSupervisor(rest, deps);`
 
 import { RUN_INTERVAL_MS, LEASE_RENEW_MS, LEASE_DIR_TTL_MS } from "./supervisor-constants.js";
-import { loadEnvFile } from "./env-file.js";
+import { loadEnvFile, readEnvFile, checkEnvFilePermissions } from "./env-file.js";
+import { installService, uninstallService, serviceStatus } from "./service.js";
 import {
   acquireLease,
   renewLease,
@@ -110,8 +111,44 @@ export async function cmdSupervisor(args, deps = {}) {
   const resolveBoard = deps.resolveBoard || (() => flags.board || process.env.CREWBUS_DIR || ".crewbus");
   const d = typeof flags.board === "string" ? flags.board : resolveBoard();
 
-  if (sub === "install" || sub === "uninstall") {
-    die(`supervisor ${sub} is not yet implemented (Phase 2)`);
+  if (sub === "install") {
+    const scope = flags.scope === "system" ? "system" : "user";
+    const envFile = typeof flags["env-file"] === "string" ? flags["env-file"] : null;
+    if (envFile && !flags["allow-missing-env-file"]) {
+      readEnvFile(envFile);
+      const warn = checkEnvFilePermissions(envFile);
+      if (warn) console.error(`warning: ${warn}`);
+    }
+    const res = installService(d, {
+      scope,
+      envFile,
+      dryRun: Boolean(flags["dry-run"]),
+      printOnly: Boolean(flags["print-only"]),
+      noStart: Boolean(flags["no-start"]),
+    });
+    if (flags["print-only"]) {
+      for (const [k, v] of Object.entries(res.artifacts || {})) {
+        console.log(`=== ${k} ===\n${v}`);
+      }
+      return res;
+    }
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`${res.dryRun ? "[dry-run] " : ""}Installed supervisor service ${res.names.id} (scope=${scope})`);
+    }
+    return res;
+  }
+
+  if (sub === "uninstall") {
+    const scope = flags.scope === "system" ? "system" : "user";
+    const res = uninstallService(d, { scope, dryRun: Boolean(flags["dry-run"]) });
+    if (flags.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(`${res.dryRun ? "[dry-run] " : ""}Uninstalled supervisor service ${res.names.id}. ${res.warning}`);
+    }
+    return res;
   }
 
   if (sub === "status") {
