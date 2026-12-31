@@ -57,7 +57,8 @@ crewbus --help
 ```
 
 ```sh
-# update later
+# update later (prefer this or `npm i -g crewbus@latest` over `npm update -g crewbus`,
+# since `npm update -g` resolves the entire global tree and can stall on unrelated packages)
 crewbus update --check
 crewbus update
 ```

@@ -8385,7 +8385,9 @@ function cmdInstallCli() {
 // taken from argv, so there is no `update <other-pkg>` confusion/abuse.
 function ownPackage() {
   try {
-    const here = path.dirname(path.resolve(process.argv[1] || ""));
+    const raw = process.argv[1] || "";
+    const resolved = raw ? (fs.existsSync(raw) ? fs.realpathSync(raw) : path.resolve(raw)) : "";
+    const here = path.dirname(resolved);
     const pkg = JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8"));
     if (pkg && typeof pkg.name === "string" && typeof pkg.version === "string") {
       return { name: pkg.name, version: pkg.version, dir: path.resolve(path.join(here, "..")) };
