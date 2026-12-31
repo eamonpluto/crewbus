@@ -3322,8 +3322,16 @@ function cmdSpawn(args) {
   const maxTurnsNum = maxTurns === undefined ? undefined : Number(maxTurns);
   const allowTools = getFlag(args, "--allow-tools");
   if (allowTools !== undefined && !harnesses.includes("claude")) fail(`--allow-tools only applies to claude (got --harness ${harness})`);
-  const body = getFlag(args, "--body") || restArgs(args).join(" ");
-  if (!body || !body.trim()) fail('missing message body (--body "...")');
+  const bodyFile = getFlag(args, "--body-file");
+  let body = getFlag(args, "--body") || restArgs(args).join(" ");
+  if (bodyFile !== undefined) {
+    try {
+      body = fs.readFileSync(path.resolve(String(bodyFile)), "utf8");
+    } catch (e) {
+      fail(`cannot read --body-file "${bodyFile}" (${(e && e.message) || e})`);
+    }
+  }
+  if (!body || !body.trim()) fail('missing message body (--body "..." or --body-file <path>)');
   if (body.length > MAX_BODY_CHARS) fail(`message body too large (max ${MAX_BODY_CHARS} chars)`);
   const subject = cleanSubject(getFlag(args, "--subject"));
   const replyTo = cleanReply(getFlag(args, "--reply"));
@@ -3407,8 +3415,15 @@ function cmdSpawn(args) {
     const comboErr = reasoningTargetError(harnesses[0], coordReasoning, coordModel);
     if (comboErr) fail(comboErr);
   }
-  const auto = args.includes("--auto");
-  requireAutoConfirm(args);
+  const permission = getFlag(args, "--permission");
+  if (permission !== undefined && !["supervised", "autoEdits", "auto", "full"].includes(permission)) {
+    fail(`invalid --permission "${permission}" (want supervised|autoEdits|auto|full)`);
+  }
+  const auto = args.includes("--auto") || permission === "auto" || permission === "full";
+  const confirmArgs = args.slice();
+  if (auto && !confirmArgs.includes("--auto")) confirmArgs.push("--auto");
+  if (args.includes("--yes") && !confirmArgs.includes("--i-understand-danger")) confirmArgs.push("--i-understand-danger");
+  requireAutoConfirm(confirmArgs);
   const dry = args.includes("--dry-run");
   // Worker lifetime (§4.2.8): oneshot by default (finish the brief, reply,
   // exit — finished headless workers can't receive mail; their replies wait
@@ -3606,213 +3621,6 @@ if (workerAutoBudgetMinutesRaw !== undefined && !(workerAutoBudgetMinutes > 0)) 
 }
 
 // Control-plane M1: `launch` validates the plan against
-// packages/contracts/launch.json, previews with --dry-run (exact commands,
-// zero boots), otherwise delegates to the SAME spawn path cmdSpawn uses
-// (same flags, same RBAC, same audit). No new spawn logic lives here.
-// Omit --harness/--body on a TTY and the interactive wizard (spec §4.1)
-// prompts for the missing pieces instead of failing.
-function printLaunchDryRun(v, args, from, root, asJson, cmdOpt) {
-  const p = v.plan;
-  const names = p.to ? String(p.to).split(",").map((s) => s.trim()).filter(Boolean)
-    : Array.from({ length: p.count }, (_, i) => `${p.prefix || "w"}-${i + 1}`);
-  const harnesses = Array.isArray(p.harnesses) && p.harnesses.length > 0 ? p.harnesses : [p.harness || "opencode"];
-  const models = Array.isArray(p.models) ? p.models : parseModelList(p.model);
-  const reasonings = Array.isArray(p.reasonings) ? p.reasonings : parseReasoningList(p.reasoning);
-  const rev = gitRevForBoard(root);
-  const rows = names.map((to, i) => {
-    const driver = harnesses[i % harnesses.length];
-    const previewPrompt = buildSpawnPrompt({ name: to, from, subject: p.subject, body: p.body.trim(), replyId: "msg-<id>", rev, cwd: getFlag(args, "--cwd") || process.cwd(), root });
-    const t = buildSpawnTarget({
-      harness: driver, cmd: cmdOpt, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i),
-      auto: p.permission === "auto" || p.permission === "full" ? true : undefined,
-      maxTurns: p.maxTurns, allowTools: p.allowTools, cwd: getFlag(args, "--cwd") || process.cwd(), root,
-      name: to, promptPath: path.join("<board>", "logs", `${to}-<stamp>.prompt.md`), prompt: previewPrompt,
-    });
-    return { to, harness: driver, command: formatSpawnCmd(t), reasoning: reasoningForIndex(reasonings, i), resume: launchDrivers().find((x) => x.driver === driver)?.resume !== false };
-  });
-  if (asJson) console.log(JSON.stringify({ ok: true, dryRun: true, plan: p, warnings: v.warnings, commands: rows }, null, 2));
-  else {
-    console.log(`launch dry-run: ${harnesses.join(",")} x${rows.length} [board ${root}]`);
-    for (const r of rows) console.log(`  ${r.to} [${r.harness}]: ${r.command}`);
-    if (p.workerAutoModel) console.log(`  worker-auto model: ${p.workerAutoModel}`);
-    if (p.workerAutoReasoning) console.log(`  worker-auto reasoning: ${p.workerAutoReasoning}`);
-    if (p.permission === "full") console.log("  (permission full: unattended + isolate recommended)");
-  }
-  return rows;
-}
-
-// Interactive wizard plumbing (prompts → stderr so stdout stays pipe-clean).
-// Never runs non-TTY or with --json: those paths fail loudly instead.
-function askOne(rl, q) {
-  return new Promise((resolve) => rl.question(q, (a) => resolve(a === undefined || a === null ? "" : String(a))));
-}
-async function askLoop(rl, q, parse, hint) {
-  for (let i = 0; i < 3; i++) {
-    const got = parse(await askOne(rl, q));
-    if (got !== null && got !== undefined) return got;
-    process.stderr.write(`crewbus: invalid answer${hint ? ` (${hint})` : ""} — try again\n`);
-  }
-  fail("too many invalid answers — re-run non-interactively with explicit flags");
-}
-
-// Fills raw.harness/raw.to/raw.count/raw.prefix/raw.body/raw.permission
-// by prompting. Assumes a TTY; pure parse logic
-// lives in bin/lib/launch.js (unit-tested), this only loops.
-async function runLaunchWizard(rl, raw, cmdOpt) {
-  const rows = detectHarnessBinaries();
-  process.stdout.write("harnesses (missing binary = not installed, never FAIL):\n" + formatHarnessMenu(rows) + "\n");
-  raw.harness = await askLoop(rl, `harness [1-${rows.length} or name]: `, (a) => parseHarnessChoice(rows, a), `1-${rows.length} or driver name`);
-  const found = rows.find((r) => r.driver === raw.harness);
-  if (found && found.binary && !found.found) process.stderr.write(`crewbus: launch warning: ${raw.harness} binary not installed here — boot will fail, preview first\n`);
-  const namesRaw = await askOne(rl, "worker names (comma list, blank = auto-numbered): ");
-  const names = String(namesRaw).split(",").map((s) => s.trim()).filter(Boolean);
-  if (names.length > 0) {
-    raw.to = names.join(",");
-    delete raw.count;
-    delete raw.prefix;
-  } else {
-    raw.count = await askLoop(rl, "how many workers? [1]: ", (a) => parseCountChoice(a, 1), "positive integer");
-    const prefixRaw = await askOne(rl, "name prefix? [w]: ");
-    raw.prefix = String(prefixRaw).trim() || "w";
-    delete raw.to;
-  }
-  for (let i = 0; i < 3; i++) {
-    const briefRaw = await askOne(rl, "task brief (one line, or @path to a file): ");
-    if (isBodyFileRef(briefRaw)) {
-      const fp = String(briefRaw).trim().slice(1);
-      try {
-        raw.body = fs.readFileSync(path.resolve(fp), "utf8");
-        break;
-      } catch (e) {
-        process.stderr.write(`crewbus: cannot read "${fp}" (${(e && e.message) || e}) — try again\n`);
-        continue;
-      }
-    }
-    if (String(briefRaw).trim() && String(briefRaw).length <= 8000) {
-      raw.body = String(briefRaw);
-      break;
-    }
-    process.stderr.write("crewbus: brief needs 1..8000 chars (or @path) — try again\n");
-    if (i === 2) fail("too many invalid answers — re-run non-interactively with explicit flags");
-  }
-  raw.permission = await askLoop(rl, "permission [1 supervised (default) | 2 autoEdits | 3 auto | 4 full]: ", (a) => parsePermissionChoice(a, "supervised"), "1-4 or name");
-  return raw;
-}
-
-async function cmdLaunch(args) {
-  const root = boardDir(args);
-  refuseDriveRootBoard(root, args);
-  const asJson = args.includes("--json");
-  const tty = !!(process.stdin.isTTY && process.stdout.isTTY);
-  if (getFlag(args, "--from") !== undefined) fail("launch runs as the board worker-auto; --from is not supported");
-  const from = WORKER_AUTO_NAME;
-  const bodyFile = getFlag(args, "--body-file");
-  let body = getFlag(args, "--body");
-  if (bodyFile !== undefined) {
-    try {
-      body = fs.readFileSync(path.resolve(String(bodyFile)), "utf8");
-    } catch (e) {
-      fail(`cannot read --body-file "${bodyFile}" (${(e && e.message) || e})`);
-    }
-  }
-  const cmdOpt = { value: getFlag(args, "--cmd") };
-  const raw = {
-    harness: getFlag(args, "--harness"),
-    body,
-    to: getFlag(args, "--to"),
-    count: getFlag(args, "--count"),
-    prefix: getFlag(args, "--prefix"),
-    subject: getFlag(args, "--subject"),
-    priority: getFlag(args, "--priority"),
-    model: getFlag(args, "--model"),
-    workerAutoModel: getFlag(args, "--worker-auto-model"),
-    reasoning: getFlag(args, "--reasoning"),
-    workerAutoReasoning: getFlag(args, "--worker-auto-reasoning"),
-    maxTurns: getFlag(args, "--max-turns"),
-    allowTools: getFlag(args, "--allow-tools"),
-    permission: getFlag(args, "--permission"),
-    isolate: args.includes("--isolate") || undefined,
-    worktree: getFlag(args, "--worktree"),
-    branch: getFlag(args, "--branch"),
-    lifetime: args.includes("--persistent") ? "persistent" : args.includes("--oneshot") ? "oneshot" : undefined,
-    budgetTokens: getFlag(args, "--budget-tokens"),
-    budgetMinutes: getFlag(args, "--budget-minutes"),
-    timeout: getFlag(args, "--timeout"),
-    dryRun: args.includes("--dry-run") || undefined,
-    iUnderstandDanger: args.includes("--i-understand-danger") || undefined,
-    // --yes is the headless danger confirm (requireAutoConfirm has no --yes
-    // of its own: only --i-understand-danger or a TTY "yes" counts there).
-    yes: args.includes("--yes") || undefined,
-    target: "local",
-  };
-  // Interactive wizard (spec §4.1): missing --harness/--body on a TTY prompts
-  // instead of failing. Non-TTY and --json stay fail-loud (machine paths
-  // must never block on stdin).
-  let wizardRan = false;
-  if ((!raw.harness || !raw.body) && !asJson && tty) {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-    try {
-      await runLaunchWizard(rl, raw, cmdOpt);
-    } finally {
-      rl.close();
-    }
-    wizardRan = true;
-  }
-  let v = validateLaunchPlan(raw);
-  if (!v.ok) {
-    if (asJson) {
-      console.log(JSON.stringify({ ok: false, errors: v.errors, warnings: v.warnings }, null, 2));
-      process.exit(1);
-    }
-    fail("launch plan invalid:\n  - " + v.errors.join("\n  - "));
-  }
-  for (const w of v.warnings) process.stderr.write(`crewbus: launch warning: ${w}\n`);
-  // --dry-run: print the exact commands cmdSpawn would run (formatSpawnCmd),
-  // booting nothing. Reuses the spawn arg builder against a scratch prompt
-  // path so previews match reality.
-  if (v.plan.dryRun) {
-    printLaunchDryRun(v, args, from, root, asJson, cmdOpt.value);
-    return;
-  }
-  if (wizardRan) {
-    // Wizard always previews before booting; the explicit yes doubles as the
-    // loud danger confirm (plan yes → forwarded --i-understand-danger).
-    // --yes pre-confirms (preview still prints); otherwise ask.
-    const rows = printLaunchDryRun(v, args, from, root, false, cmdOpt.value);
-    let go = args.includes("--yes");
-    if (!go) {
-      const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
-      try {
-        go = parseYesNo(await askOne(rl, `launch ${rows.length} worker${rows.length === 1 ? "" : "s"}? [y/N] `), false) === true;
-      } finally {
-        rl.close();
-      }
-    }
-    if (!go) {
-      console.log("cancelled — nothing booted");
-      return;
-    }
-    raw.yes = true;
-    v = validateLaunchPlan(raw);
-    if (!v.ok) fail("launch plan invalid:\n  - " + v.errors.join("\n  - "));
-  }
-  // Live launch: translate the plan into cmdSpawn args and delegate.
-  // This keeps ONE spawn implementation (cmdSpawn owns boots, RBAC, audit).
-  const fwd = ["--harness", v.plan.harness, "--body", v.plan.body];
-  if (v.plan.to) fwd.push("--to", v.plan.to);
-  else fwd.push("--count", String(v.plan.count), "--prefix", v.plan.prefix || "w");
-  for (const [flag, val] of [["--subject", v.plan.subject], ["--priority", v.plan.priority], ["--model", v.plan.model], ["--worker-auto-model", v.plan.workerAutoModel], ["--reasoning", v.plan.reasoning], ["--worker-auto-reasoning", v.plan.workerAutoReasoning], ["--max-turns", v.plan.maxTurns], ["--allow-tools", v.plan.allowTools], ["--cmd", cmdOpt.value], ["--cwd", getFlag(args, "--cwd")], ["--worktree", v.plan.worktree], ["--branch", v.plan.branch], ["--budget-tokens", v.plan.budgetTokens], ["--budget-minutes", v.plan.budgetMinutes], ["--timeout", v.plan.timeout], ["--sender-type", getFlag(args, "--sender-type")]]) {
-    if (val !== undefined) fwd.push(flag, String(val));
-  }
-  if (v.plan.isolate) fwd.push("--isolate");
-  if (v.plan.lifetime === "persistent") fwd.push("--persistent");
-  if (v.plan.permission === "auto" || v.plan.permission === "full") fwd.push("--auto");
-  if (v.plan.iUnderstandDanger) fwd.push("--i-understand-danger");
-  if (args.includes("--board")) fwd.push("--board", root);
-  if (process.env.CREWBUS_DIR && !args.includes("--board")) fwd.push("--board", root);
-  return cmdSpawn(fwd);
-}
-
 // Control-plane M1: `harnesses [detect]` lists the 8 drivers with live
 // binary presence. Missing binaries = "not installed", never FAIL.
 function cmdHarnesses(args) {
@@ -7373,7 +7181,7 @@ Messaging (primitive — just a tool call, whenever you want):
     (recover mail a dead watcher consumed: clears delivered markers and
      rewinds the cursor so the next poll/push treats it as fresh;
      use after re-registering with the live session)
-    crewbus spawn --body "..." [--count <n> [--prefix <p>] | --to <workers> | --to-group <g> | --to-file <path>] [--subject "..."] [--reply <msg-id>] [--priority high|normal] [--needs-by 30m] [--harness opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek] [--cmd "..."] [--cwd <dir>] [--worktree <branch-prefix> | --branch <branch-prefix>] [--oneshot | --persistent] [--model <m[,m2,...]>] [--worker-auto-model <m>] [--reasoning <r[,r2,...]>] [--worker-auto-reasoning <r>] [--max-turns <n>] [--allow-tools "..."] [--max-spawn <n>] [--auto --i-understand-danger] [--isolate] [--budget-tokens N] [--budget-minutes M] [--worker-auto-budget-tokens N] [--worker-auto-budget-minutes M] [--timeout 10m] [--keep-env] [--allow-env ANTHROPIC_,GITHUB_] [--workdir-root <dir>] [--also-channel] [--sender-type human|worker-auto|peer] [--dry-run]
+    crewbus spawn (--body "..." | --body-file <path>) [--count <n> [--prefix <p>] | --to <workers> | --to-group <g> | --to-file <path>] [--subject "..."] [--reply <msg-id>] [--priority high|normal] [--needs-by 30m] [--harness opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek] [--cmd "..."] [--cwd <dir>] [--worktree <branch-prefix> | --branch <branch-prefix>] [--oneshot | --persistent] [--model <m[,m2,...]>] [--worker-auto-model <m>] [--reasoning <r[,r2,...]>] [--worker-auto-reasoning <r>] [--max-turns <n>] [--allow-tools "..."] [--max-spawn <n>] [--permission supervised|autoEdits|auto|full] [--auto --i-understand-danger | --yes] [--isolate] [--budget-tokens N] [--budget-minutes M] [--worker-auto-budget-tokens N] [--worker-auto-budget-minutes M] [--timeout 10m] [--keep-env] [--allow-env ANTHROPIC_,GITHUB_] [--workdir-root <dir>] [--also-channel] [--sender-type human|worker-auto|peer] [--dry-run]
    (--budget-* cap the WORKERS; --worker-auto-budget-* cap the auto-provisioned coordinator lane — same semantics, e.g. a 400k-token worker-auto that posts its aggregate and exits. Unset = persistent worker-auto (default). A standing coordinator keeps its boot-time budget; the flags cannot change it mid-flight.)
    (workers boot with cloud/AI credential vars scrubbed from their environment by default (the worker-auto's keys never leak into briefs); pass --keep-env to inherit everything or --allow-env <prefix,...> to keep listed names. CREWBUS_TOKEN is never inherited — workers claim their own identity.)
     (brief N workers AND boot them detached: the DM lands first so the brief
@@ -7580,15 +7388,6 @@ Messaging (primitive — just a tool call, whenever you want):
      capabilities[] negotiated (mixed-version peers degrade with warnings).)
   crewbus doctor [--harness <list>] [--board <path>]
 
-  crewbus launch --harness <driver> (--body "..." | --body-file <path>) [--to <a,b> | --count N [--prefix p]] [--subject ...] [--priority high|normal] [--model <m[,m2,...]>] [--worker-auto-model <m>] [--reasoning <r[,r2,...]>] [--worker-auto-reasoning <r>] [--max-turns <n>] [--allow-tools "..."] [--permission supervised|autoEdits|auto|full] [--isolate] [--worktree <prefix>|--branch <prefix>] [--oneshot|--persistent] [--budget-tokens N] [--budget-minutes M] [--timeout 10m] [--cmd "..."] [--cwd <dir>] [--sender-type ...] [--dry-run] [--yes] [--i-understand-danger] [--json]
-    (control-plane launch: validates the plan against packages/contracts
-     (permission full needs --i-understand-danger); --dry-run prints the
-     exact spawn commands via formatSpawnCmd without booting; otherwise
-     delegates to the same spawn loop (same RBAC, same audit). --yes skips
-     the interactive confirm; --json prints the crewId/batch/workers shape.
-     Omit --harness/--body on a TTY for the interactive wizard: it prompts
-     for harness, workers, brief (@path for a file), and permission, always
-     previews, then confirms before booting. Piped/non-TTY stays fail-loud.)
   crewbus harnesses [detect] [--json]
     (control-plane detect: lists the 8 drivers with binary presence +
      version + brief channel + resume support. Missing binaries mean
@@ -8647,7 +8446,6 @@ async function main() {
     case "gather": return cmdGather(rest);
     case "spawn": return cmdSpawn(rest);
     case "worker-auto": return cmdWorkerAuto(rest);
-    case "launch": return cmdLaunch(rest);
     case "harnesses": return cmdHarnesses(rest);
     case "spawn-kill": return await cmdSpawnKill(rest);
     case "spawn-status": return cmdSpawnStatus(rest);

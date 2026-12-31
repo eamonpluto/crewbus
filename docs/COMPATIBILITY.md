@@ -186,10 +186,9 @@ Since the last vendor-verification dates above, the control plane landed
 `2972b1c`, M5 `7569ddd`) — all ADDITIVE, confirmed against the current
 tree. No verified adapter, session-capture, resume, or compaction row moved:
 
-- `crewbus launch` wizard: validates the plan against
-  `packages/contracts/launch.json`, previews exact commands with
-  `--dry-run`, then delegates to the SAME spawn path (`bin/crewbus.js:2929-2932`;
-  no new spawn logic).
+- `crewbus spawn`: consolidated `--body-file`, `--permission`, `--yes`, and
+  `--dry-run` (formerly in `crewbus launch`). `bin/lib/launch.js` continues
+  to validate `POST /api/launch` against `packages/contracts/launch.json`.
 - `crewbus harnesses [detect]`: lists the 8 drivers with live binary
   presence via `detectHarnessBinaries()` (`bin/lib/launch.js`; contracts
   file wins when it holds 8 drivers, else the fallback table).
@@ -340,7 +339,7 @@ crewbus init --harness claude
 crewbus doctor
 
 # 3. Launch a live agent crew
-crewbus launch --harness claude --body "Review test coverage and suggest improvements"
+crewbus spawn --harness claude --body "Review test coverage and suggest improvements"
 
 # 4. Open the interactive Web Dashboard & QR Pairing Studio
 crewbus web --open

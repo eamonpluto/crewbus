@@ -512,20 +512,17 @@ you prefer.
 crewbus harnesses              # or: crewbus harnesses detect [--json]
 
 # preview first — prints exact commands, boots nothing
-crewbus launch --harness claude --count 2 --prefix w `
+crewbus spawn --harness claude --count 2 --prefix w `
   --reasoning low,high --worker-auto-reasoning high `
   --body "harden the parser; reply with the report" --dry-run
 
-# machine-readable plan + commands
-crewbus launch --harness codex --count 1 `
-  --body "..." --dry-run --json
+# read brief from a file and auto-confirm unattended mode
+crewbus spawn --harness codex --count 1 `
+  --body-file brief.md --permission auto --yes
 ```
 
-`launch` runs as the board worker-auto and does not accept `--from`.
-No flags? On a TTY, bare `crewbus launch` turns
-interactive: it prompts for harness (live `harnesses` detect table),
-workers, brief (`@path` reads a file), and permission, always previews
-the exact commands, then confirms before booting. Piped/non-TTY stays
+`spawn` runs as the board worker-auto and does not accept `--from`.
+The interactive TTY wizard was removed in favor of `crewbus spawn` flags (`--body-file`, `--permission`, `--yes`, `--dry-run`) and the `crewbus web` UI.
 fail-loud (scripting-safe).
 
 Rules worth knowing: the brief caps at 8000 chars (`--body-file` for

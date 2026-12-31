@@ -1,6 +1,6 @@
 // bin/lib/launch.js — control-plane M1: launch planning + harness detect +
 // pairing-URL helpers. Pure helpers only (no top-level I/O); the monolith
-// keeps cmdLaunch / cmdHarnesses / pair-qr / serve-advertise wrappers.
+// keeps cmdHarnesses / pair-qr / serve-advertise wrappers (and web /api/launch).
 // Mirrors packages/contracts/{harness,launch,pairing}.json (v1 frozen M0).
 
 import fs from "node:fs";

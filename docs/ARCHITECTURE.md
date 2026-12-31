@@ -35,7 +35,7 @@ Every board operates with a two-role security and operational hierarchy:
 
 ### 2.2 Frozen Contracts (`packages/contracts/`)
 The control plane is governed by frozen version 1 contracts:
-- `launch.json`: Request validation for `POST /api/launch` and `crewbus launch`.
+- `launch.json`: Request validation for `POST /api/launch`.
 - `harness.json`: Driver definitions, execution capabilities, and model flags.
 - `pairing.json`: Per-device QR pairing URLs (`crewbus://pair?...#secret`) with fragment-only secrets.
 - `board-caps.json`: Capability negotiation (`hlc`, `tombstones`, `channels`, `revoked`, `holds`, `standby`).

@@ -13,4 +13,4 @@
   - `harness.json` (7 AI harness drivers and CLI flags)
   - `pairing.json` (QR and relay pairing with fragment secrets)
   - `board-caps.json` (Feature negotiation and capability degradation)
-- Implemented via `crewbus launch`, `crewbus harnesses detect`, `crewbus web`, and `packages/client-runtime/`.
+- Implemented via `crewbus spawn`, `crewbus harnesses detect`, `crewbus web`, and `packages/client-runtime/`.

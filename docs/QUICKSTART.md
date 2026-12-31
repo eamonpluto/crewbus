@@ -11,6 +11,6 @@
 ```sh
 crewbus init --harness claude
 crewbus doctor
-crewbus launch --harness claude --body "Review test coverage"
+crewbus spawn --harness claude --body "Review test coverage"
 crewbus web --open
 ```
