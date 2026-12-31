@@ -346,6 +346,12 @@ function nextScopeEntry(existing, event, now, at) {
   };
 }
 
+// Pure in-memory equivalent of mergeProviderLimitFailure for planner use.
+export function applyPauseEvent(existing, event, now = Date.now()) {
+  const at = validIso(event && event.at) ? event.at : new Date(now).toISOString();
+  return nextScopeEntry(existing || null, event || {}, now, at);
+}
+
 function maxIso(a, b) {
   if (!a) return b || null;
   if (!b) return a;

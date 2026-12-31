@@ -33,6 +33,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { cmdSupervisor } from "./lib/supervisor-cli.js";
 import http from "node:http";
 import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
@@ -8623,6 +8624,7 @@ async function main() {
     case "sync": return await cmdSync(rest);
     case "relay": return await cmdRelay(rest);
     case "crew": return await cmdCrew(rest);
+    case "supervisor": return await cmdSupervisor(rest, { resolveBoard: () => resolveBoard(rest) });
     case "doctor": return cmdDoctor(rest);
     case undefined:
     case "-h":

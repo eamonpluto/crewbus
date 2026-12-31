@@ -31,6 +31,7 @@ import { readVisible, isCheckpoint } from "./mail.js";
 import { saveTokenFile, loadTokenFile } from "./tokenfile.js";
 import { shellChildSpec, shellChildOptions } from "./kidproc.js";
 import { pidAlive, parsePsEtime, isPidStale, pidStartTime, killLaneProcess } from "./process.js";
+import { getHostId, currentBootId } from "./host.js";
 export { pidAlive, parsePsEtime, isPidStale, pidStartTime };
 
 function resolveShellShot(exe, args, shell) {
@@ -269,12 +270,13 @@ export function buildCrewContext({ name, orchestrator, subject, groups, myGroups
 // but never does the workers' tasks. `workers` is [{ name, id, harness }];
 // `batch` the batch id ("" when solo). Pure: unit-tested, no board IO — the
 // caller boots it via bootWorker (prompt override) and stamps the log file.
-export function buildOrchestratorPrompt({ name, subject, body, batch, workers, crew, cwd, root, auto, workbench, budgetTokens, budgetMinutes }) {
+export function buildOrchestratorPrompt({ name, subject, body, batch, workers, crew, cwd, root, auto, workbench, budgetTokens, budgetMinutes, managed = false, crewId, crewIds }) {
   const me = String(name || ORCHESTRATOR_NAME);
   const ws = Array.isArray(workers) ? workers.filter((w) => w && w.name) : [];
   const crewLines = Array.isArray(crew) ? crew.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   const wbLines = Array.isArray(workbench) ? workbench.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   const today = new Date().toISOString().slice(0, 10);
+  const managedIds = Array.from(new Set([].concat(crewId ? [crewId] : [], Array.isArray(crewIds) ? crewIds : []).filter(Boolean)));
   return [
     `You are '${me}' on crewbus (board: ${root}) — the board orchestrator${batch ? ` (batch ${batch})` : ""}.`,
     `You own this crew: you wrote the briefs, you own the workers, and you triage, approve, verify, and report. This is a control-plane role, not a do-the-task role.`,
@@ -294,14 +296,18 @@ export function buildOrchestratorPrompt({ name, subject, body, batch, workers, c
     `0. Boot habit: crewbus agents + crewbus group list, so you know who is on the board (workers claim over the first minutes; re-check when triaging).`,
     `1. Read every DM before acting on anything else: crewbus inbox --from ${me} --unacked --digest, full read on hits. Workers' checkpoints and finals arrive here (each pinned to --reply their brief id).`,
     `2. Keep the board alive — poll in a loop, cheaply: crewbus listen --from ${me} --timeout 120000 (blocks until a DM arrives; re-issue after each wake; fall back to sleep 60 + inbox --digest when listen is unavailable). Triage as DMs land: unblock, dedupe sibling lanes, point a worker at its sibling's finding instead of redoing it.`,
-    `3. Watch crew health: crewbus spawn-status --all. A worker that exited without a final is a lane to close: prefer the catch-up path first (crewbus respawn --from ${me} --to <name>${ws.some((w) => w.harness === "opencode") ? " (--fresh when its session id was never captured)" : ""}${auto ? " --auto (this crew was spawned fully-unattended; respawns inherit it)" : ""}); fall back to a fresh spawn (crewbus spawn --to <name> --persistent ... same mission text) only when respawn data is gone. Cap: 2 respawn attempts per lane before recording the stall on the board.`,
+    ...(managed
+      ? [`3. Watch crew health: the deterministic supervisor owns process liveness and automatic respawns for managed lanes — you must NOT race it with manual crewbus respawn calls for managed lanes. Inspect health with crewbus supervisor status (and --json) and focus on approvals, triage, verification, and reporting. Managed crew id(s): ${managedIds.length ? managedIds.join(", ") : "(see crewbus supervisor status)"}. Provider pauses are supervisor-owned: inspect crewbus supervisor status / crewbus supervisor limits, do NOT spawn or respawn lanes against a paused quota scope, and do NOT try to bypass or wait out reset/fallback times manually. A lane in quota_blocked is waiting for a provider reset, not dead; live lanes on other provider scopes continue normally.`]
+      : [`3. Watch crew health: crewbus spawn-status --all. A worker that exited without a final is a lane to close: prefer the catch-up path first (crewbus respawn --from ${me} --to <name>${ws.some((w) => w.harness === "opencode") ? " (--fresh when its session id was never captured)" : ""}${auto ? " --auto (this crew was spawned fully-unattended; respawns inherit it)" : ""}); fall back to a fresh spawn (crewbus spawn --to <name> --persistent ... same mission text) only when respawn data is gone. Cap: 2 respawn attempts per lane before recording the stall on the board.`]),
     `4. Approvals: a worker's "approval:" ask (destructive/irreversible/out-of-scope) waits on your verdict — answer by --reply on its thread within the ask's stated timeout (crewbus send --from ${me} --to <worker> --reply <id> --body "approved ..." | "denied: <reason>; try-instead ..."). Silence beyond the ask's timeout reads as deny, fail-closed. Secrets/exfiltration/isolation-escape asks are NEVER approvable — deny and record it on the board.`,
     `5. Scope disputes or mission changes: record the open question on the board (artifact/lesson) and keep working conservatively; surface it in your aggregate. Same lane for milestones: batch started, lane closed, blocked, final aggregate.`,
     `6. Long promises get deadlines: when you push a task or a lane's window, stamp --needs-by <duration> on the DM; chase inbox rows marked [OVERDUE] explicitly; when a lane stalls, record it on the board rather than silently absorbing it.`,
     `7. Verify before relaying: worker claims about files/output get spot-checked against the board and ${cwd} when reasonable; do not relay a claim you contradict. Record what you verified in the thread.`,
     ``,
     `Never: change the workers' mission text (the mission above is the user's brief — pass it through verbatim), redo workers' work yourself, paste secrets (reference file paths), or micro-manage strategy. Peer-coordination belongs to the peers; you own health, verdicts, and the clock.`,
-    `Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left), then you may exit. If the board is stalled with nothing spawnable, post the aggregate with the stall reason and exit.`,
+    ...(managed
+      ? [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left). Then for EACH finished active crew run: crewbus supervisor complete --from orchestrator --crew <id> --summary "<one-line outcome>"${managedIds.length ? ` (current id(s): ${managedIds.join(", ")})` : ""}. Only after every crew you own is marked complete may you exit; exiting while active crews remain unmarked is treated as a crash and the supervisor will restart you. If the board is stalled with nothing spawnable, post the aggregate with the stall reason, mark the affected crew complete with that reason, and exit.`]
+      : [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left), then you may exit. If the board is stalled with nothing spawnable, post the aggregate with the stall reason and exit.`]),
     ``,
     `Protocol:`,
     `3. Poll cheap and often: crewbus inbox --from ${me} --unacked --digest (full read only on hits). A full inbox dump every step will eat your context window.`,
@@ -338,6 +344,14 @@ export function provisionOrchestrator(d, opts) {
   let booted = null;
   if (!standing) {
     try {
+      const managedIds = Array.from(new Set([].concat(o.crewId ? [o.crewId] : [], Array.isArray(o.crewIds) ? o.crewIds : []).filter(Boolean)));
+      const managed = o.managed === true || managedIds.length > 0;
+      const launchMeta = o.launchMeta || (managed ? {
+        managed: true,
+        crewId: managedIds[0],
+        runId: o.runId,
+        quotaScope: o.quotaScope,
+      } : undefined);
       booted = bootWorker(d, o.spawnOpts, {
         to: orchestratorName, id: o.batch || "orchestrator", from: orchestratorName, orchestrator: orchestratorName, subject: o.subject,
         body: o.body, rev: o.rev, logDir: o.logDir, crew: o.crew,
@@ -347,9 +361,11 @@ export function provisionOrchestrator(d, opts) {
           cwd: (o.spawnOpts && o.spawnOpts.cwd) || process.cwd(),
           root: d.root, auto: !!o.auto, workbench: o.workbench,
           budgetTokens: o.budgetTokens, budgetMinutes: o.budgetMinutes,
+          managed, crewId: managedIds[0], crewIds: managedIds,
         }),
         spawnedLifetime: "persistent",
         budgetTokens: o.budgetTokens, budgetMinutes: o.budgetMinutes, deadlineAt: undefined,
+        launchMeta,
       });
     } catch (e) {
       const detail = String((e && (e.message || e)) || e).slice(0, 160);
@@ -1453,7 +1469,109 @@ export function installCliToUserPath() {
   return { ok: true, binDir: userBinDir, addedToPath, detail };
 }
 
-export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, body, rev, logDir, budgetTokens, budgetMinutes, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, sessionId, crew, workbench, prompt }) { // line 4338
+// Managed-launch metadata normalization (R0.4). Legacy callers pass no
+// metadata and get the exact old record shapes; managed paths stamp crew,
+// run, host, boot, and quota-scope markers without ever persisting env values.
+function normalizeLaunchMeta(raw, spawnOpts) {
+  const o = (raw && typeof raw === "object") ? raw : {};
+  const str = (v, n) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
+  const crewId = str(o.crewId, 128);
+  const runId = str(o.runId, 128);
+  const quotaScope = str(o.quotaScope ?? (spawnOpts && spawnOpts.quotaScope), 64);
+  const managed = o.managed === true || !!crewId || !!runId;
+  if (!managed && !quotaScope) return null;
+  return {
+    managed,
+    crewId,
+    runId,
+    quotaScope,
+    hostId: str(o.hostId, 128) || (managed ? getHostId() : undefined),
+    bootId: str(o.bootId, 256) || (managed ? (currentBootId() || undefined) : undefined),
+    worktree: str(o.worktree ?? (spawnOpts && spawnOpts.worktree), 4096),
+    branch: str(o.branch ?? (spawnOpts && spawnOpts.branch), 512),
+    lifetime: str(o.lifetime ?? (spawnOpts && spawnOpts.lifetime), 32),
+    attempt: Number.isInteger(o.attempt) && o.attempt > 0 ? o.attempt : undefined,
+  };
+}
+
+function envNameList(v) {
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
+  if (typeof v === "string") return v.split(",").map((x) => x.trim()).filter(Boolean);
+  return undefined;
+}
+
+function managedBootHeader(kind, { name, at, briefId, harness, promptPath, attempt, meta }) {
+  const bits = [`# crewbus ${kind} ${name} at ${at} brief ${briefId || "orchestrator"} harness ${harness || "opencode"} prompt ${promptPath}`];
+  if (attempt !== undefined) bits.push(`attempt ${attempt}`);
+  if (meta && meta.runId) bits.push(`run ${meta.runId}`);
+  if (meta && meta.crewId) bits.push(`crew ${meta.crewId}`);
+  return bits.join(" ") + "\n";
+}
+
+function metaAgentFields(meta) {
+  const out = {};
+  if (!meta) return out;
+  if (meta.crewId) out.crewId = meta.crewId;
+  if (meta.runId) out.runId = meta.runId;
+  if (meta.hostId) out.hostId = meta.hostId;
+  if (meta.bootId) out.bootId = meta.bootId;
+  return out;
+}
+
+function launchSnapshotSpec(spawnOpts, opts, meta) {
+  const o = opts || {};
+  const so = spawnOpts || {};
+  const worktree = o.spawnedWorktree || so.worktree || (meta && meta.worktree) || undefined;
+  const branch = o.spawnedBranch || so.branch || (meta && meta.branch) || undefined;
+  const lifetime = o.spawnedLifetime || so.lifetime || (meta && meta.lifetime) || undefined;
+  const budgetTokens = o.budgetTokens !== undefined ? o.budgetTokens : so.budgetTokens;
+  const budgetMinutes = o.budgetMinutes !== undefined ? o.budgetMinutes : so.budgetMinutes;
+  const deadlineAt = o.deadlineAt !== undefined ? o.deadlineAt : so.deadlineAt;
+  const quotaScope = (meta && meta.quotaScope) || so.quotaScope || undefined;
+  const allowEnv = envNameList(so.allowEnv);
+  const spec = {
+    harness: so.harness,
+    model: so.model,
+    reasoning: so.reasoning,
+    auto: so.auto,
+    maxTurns: so.maxTurns,
+    allowTools: so.allowTools,
+    cwd: so.cwd,
+    worktree,
+    branch,
+    lifetime,
+    budgetTokens,
+    budgetMinutes,
+    deadlineAt,
+    keepEnv: !!so.keepEnv,
+    allowEnv,
+    quotaScope,
+    cmd: so.cmd,
+  };
+  for (const k of Object.keys(spec)) if (spec[k] === undefined) delete spec[k];
+  return { spec, worktree, branch, lifetime, budgetTokens, budgetMinutes, deadlineAt, allowEnv, quotaScope };
+}
+
+function snapshotExtraFields(spawnOpts, opts, meta) {
+  const f = launchSnapshotSpec(spawnOpts, opts, meta);
+  const out = {
+    keepEnv: !!(spawnOpts && spawnOpts.keepEnv),
+    allowEnv: f.allowEnv,
+    worktree: f.worktree,
+    branch: f.branch,
+    lifetime: f.lifetime,
+    budgetTokens: f.budgetTokens,
+    budgetMinutes: f.budgetMinutes,
+    deadlineAt: f.deadlineAt,
+    quotaScope: f.quotaScope,
+    launchSpec: f.spec,
+    ...metaAgentFields(meta),
+  };
+  for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, body, rev, logDir, budgetTokens, budgetMinutes, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, sessionId, crew, workbench, prompt, launchMeta }) { // line 4338
   const { cwd, root } = spawnOpts;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   // Prompt override: the orchestrator passes its own prompt
@@ -1465,11 +1583,14 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
     // Boot metadata first: child stdout is often block-buffered (or never
     // flushed at all on some harnesses), so the log must carry proof of
     // life from minute one even if the worker prints nothing for hours.
+    const meta = normalizeLaunchMeta(launchMeta, spawnOpts);
     try {
-      fs.writeFileSync(logPath, `# crewbus boot ${to} at ${new Date().toISOString()} brief ${id} harness ${spawnOpts.harness || "opencode"} prompt ${promptPath}\n`);
+      fs.writeFileSync(logPath, managedBootHeader("boot", { name: to, at: new Date().toISOString(), briefId: id, harness: spawnOpts.harness, promptPath, meta }));
     } catch {}
   const scrub = scrubChildEnv(process.env, spawnOpts);
   const childEnv = { ...scrub.env, CREWBUS_DIR: d.root, CREWBUS_AGENT: to };
+  if (meta && meta.crewId) childEnv.CREWBUS_CREW_ID = meta.crewId;
+  if (meta && meta.runId) childEnv.CREWBUS_RUN_ID = meta.runId;
   applyClaudePermissionEnv(childEnv, spawnOpts.harness, spawnOpts.auto);
   const shimDir = ensureBoardCliShim(d);
   if (shimDir) {
@@ -1505,7 +1626,19 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
   const target = buildSpawnTarget({ ...spawnOpts, name: to, promptPath, prompt: finalPrompt, sessionId: preId });
   if (target.env) Object.assign(childEnv, target.env);
   const { pid } = launchWorkerProcess({ exe: target.exe, args: target.args, shell: target.shell, cwd, env: childEnv, logPath, stdinPath: target.stdinPath });
-  touchAgent(d, to, { spawnedPid: pid, spawnedAt: new Date().toISOString(), spawnedBy: from, briefId: id, lastDir: cwd, budgetTokens, budgetMinutes, budgetSince: (budgetTokens !== undefined || budgetMinutes !== undefined) ? new Date().toISOString() : undefined, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, spawnedHarness: cleanHarnessDriver(spawnOpts.harness), spawnedEnvScrubbed: scrub.kept ? 0 : scrub.scrubbed.length });
+  const snapExtra = snapshotExtraFields(spawnOpts, { budgetTokens, budgetMinutes, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime }, meta);
+  touchAgent(d, to, {
+    spawnedPid: pid, spawnedAt: new Date().toISOString(), spawnedBy: from, briefId: id, lastDir: cwd,
+    budgetTokens, budgetMinutes,
+    budgetSince: (budgetTokens !== undefined || budgetMinutes !== undefined) ? new Date().toISOString() : undefined,
+    deadlineAt,
+    spawnedWorktree: spawnedWorktree || snapExtra.worktree || undefined,
+    spawnedBranch: spawnedBranch || snapExtra.branch || undefined,
+    spawnedLifetime: spawnedLifetime || snapExtra.lifetime || undefined,
+    spawnedHarness: cleanHarnessDriver(spawnOpts.harness),
+    spawnedEnvScrubbed: scrub.kept ? 0 : scrub.scrubbed.length,
+    ...metaAgentFields(meta),
+  });
   // Binding doc for the later respawn step (preassigned id lands here
   // synchronously; otherwise the id fills in lazily via syncWorkerSession
   // as the worker's log grows). The spawn-opts snapshot lets respawn
@@ -1519,6 +1652,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
       model: spawnOpts.model, reasoning: spawnOpts.reasoning,
       maxTurns: spawnOpts.maxTurns, auto: spawnOpts.auto,
       allowTools: spawnOpts.allowTools, cwd, cmd: spawnOpts.cmd,
+      ...snapExtra,
       harnessSessionId: preId || undefined,
       idSource: preId ? "preassigned" : undefined,
       capturedAt: preId ? new Date().toISOString() : undefined,
@@ -1534,7 +1668,7 @@ export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, 
 // { pid, logPath, promptPath, attempt }. Binding keeps the original
 // briefId/harnessSessionId; spawnedAt refreshes to the new pid launch and
 // respawnCount increments.
-export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId, attempt, origPromptPath, extraBody, logDir }) { // respawn slice 2
+export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId, attempt, origPromptPath, extraBody, logDir, launchMeta }) { // respawn slice 2
   const { harness, cwd, root } = spawnOpts;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const catchup = buildRespawnBrief({
@@ -1544,8 +1678,14 @@ export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId
   const promptPath = path.join(logDir, `${to}-${stamp}.respawn.md`);
   fs.writeFileSync(promptPath, catchup + "\n");
   const logPath = path.join(logDir, `${to}-${stamp}.log`);
+  const meta = normalizeLaunchMeta(launchMeta, spawnOpts);
+  try {
+    fs.writeFileSync(logPath, managedBootHeader("respawn", { name: to, at: new Date().toISOString(), briefId, harness, promptPath, attempt, meta }));
+  } catch {}
   const scrub = scrubChildEnv(process.env, spawnOpts);
   const childEnv = { ...scrub.env, CREWBUS_DIR: d.root, CREWBUS_AGENT: to };
+  if (meta && meta.crewId) childEnv.CREWBUS_CREW_ID = meta.crewId;
+  if (meta && meta.runId) childEnv.CREWBUS_RUN_ID = meta.runId;
   applyClaudePermissionEnv(childEnv, harness, spawnOpts.auto);
   const shimDir = ensureBoardCliShim(d);
   if (shimDir) {
@@ -1574,16 +1714,44 @@ export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId
   // now points at, or the recycled-pid guard reads the fresh worker as stale.
   // briefId/spawnedBy stay original.
   const now = new Date().toISOString();
-  touchAgent(d, to, { spawnedPid: pid, spawnedAt: now, lastDir: cwd });
+  touchAgent(d, to, { spawnedPid: pid, spawnedAt: now, lastDir: cwd, ...metaAgentFields(meta) });
   let prev = null;
   try {
     prev = readWorkerSession(d, to);
   } catch {}
   try {
     fs.mkdirSync(path.join(d.root, "worker-sessions"), { recursive: true });
+    const snapExtra = snapshotExtraFields(spawnOpts, {}, meta);
+    const prevLaunch = (prev && prev.launchSpec && typeof prev.launchSpec === "object") ? prev.launchSpec : {};
+    const pick = (k) => (snapExtra[k] !== undefined ? snapExtra[k] : (prev && prev[k]));
+    const mergedSpec = { ...prevLaunch, ...(snapExtra.launchSpec || {}) };
+    for (const k of ["harness", "model", "reasoning", "maxTurns", "auto", "allowTools", "cwd"]) {
+      if (mergedSpec[k] === undefined) {
+        const v = k === "harness" ? (harness || (prev && prev.harness)) : (spawnOpts[k] ?? (prev && prev[k]));
+        if (v !== undefined) mergedSpec[k] = v;
+      }
+    }
     writeJson(workerSessionPath(d, to), {
       ...(prev || {}),
       name: to, spawnedPid: pid, spawnedAt: now, logPath, promptPath,
+      harness: harness || (prev && prev.harness),
+      cwd: cwd || (prev && prev.cwd),
+      model: spawnOpts.model ?? (prev && prev.model),
+      reasoning: spawnOpts.reasoning ?? (prev && prev.reasoning),
+      maxTurns: spawnOpts.maxTurns ?? (prev && prev.maxTurns),
+      auto: spawnOpts.auto ?? (prev && prev.auto),
+      allowTools: spawnOpts.allowTools ?? (prev && prev.allowTools),
+      keepEnv: snapExtra.keepEnv !== undefined ? snapExtra.keepEnv : (prev && prev.keepEnv),
+      allowEnv: pick("allowEnv"),
+      worktree: pick("worktree"),
+      branch: pick("branch"),
+      lifetime: pick("lifetime"),
+      budgetTokens: pick("budgetTokens"),
+      budgetMinutes: pick("budgetMinutes"),
+      deadlineAt: pick("deadlineAt"),
+      quotaScope: pick("quotaScope"),
+      launchSpec: mergedSpec,
+      ...metaAgentFields(meta),
       respawnCount: ((prev && prev.respawnCount) || 0) + 1,
       lastRespawnAt: now,
     });

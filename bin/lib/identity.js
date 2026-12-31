@@ -356,6 +356,9 @@ const WORKER_ACTIONS = new Set([
   "send", "inbox", "ack", "redeliver", "lock", "artifact-write", "lesson-write",
   "hold-status",
 ]);
+// Explicit orchestrator-only supervisor control actions (complete, stop,
+// resume, adopt). Workers are always refused these.
+export const SUPERVISOR_ACTIONS = new Set(["supervise"]);
 
 export function cleanRole(raw) { // line 472
   const r = String(raw || "").trim().toLowerCase();
@@ -434,7 +437,7 @@ export function authorizeCheck(d, agent, action, scope) { // line 537
       if (!gdoc) return { ok: false, reason: `channel group "${targetGroup}" not found (board channels are orchestrator-only)` };
       const members = Array.isArray(gdoc.members) ? gdoc.members : [];
       if (!members.includes(agent)) return { ok: false, reason: `group channel "${targetGroup}" — members only` };
-    } else if (!WORKER_ACTIONS.has(act)) {
+    } else if (SUPERVISOR_ACTIONS.has(act) || !WORKER_ACTIONS.has(act)) {
       return { ok: false, reason: `role "worker" cannot ${act} (orchestrator only)` };
     }
   } else {
