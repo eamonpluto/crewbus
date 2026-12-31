@@ -189,9 +189,9 @@ tree. No verified adapter, session-capture, resume, or compaction row moved:
 - `crewbus spawn`: consolidated `--body-file`, `--permission`, `--yes`, and
   `--dry-run` (formerly in `crewbus launch`). `bin/lib/launch.js` continues
   to validate `POST /api/launch` against `packages/contracts/launch.json`.
-- `crewbus harnesses [detect]`: lists the 8 drivers with live binary
+- `crewbus harnesses [detect]`: lists the 9 drivers with live binary
   presence via `detectHarnessBinaries()` (`bin/lib/launch.js`; contracts
-  file wins when it holds 8 drivers, else the fallback table).
+  file wins when it holds 9 drivers, else the fallback table).
 - `relay pair qr`: prints the one-time `crewbus://pair` URL (secret in
   `#fragment`, never query) alongside the plain token
   (`bin/crewbus.js:4523-4530`; `buildPairUrl`, `bin/lib/launch.js:127-132`).
@@ -218,7 +218,7 @@ tree. No verified adapter, session-capture, resume, or compaction row moved:
 Explicit statement: none of the above renames, removes, or re-semantics any
 `spawn` flag, session-capture shape, `respawn` flag, or compaction hook in the
 verified rows — `buildSpawnTarget()` (`bin/lib/spawn.js:493-596`) and the
-`harness.json` driver truth (now 8 drivers — the original 7 plus DeepSeek
+`harness.json` driver truth (now 9 drivers — the original 7 plus DeepSeek
 in a later pass, `resume` flags included) is read by the control plane through
 `launchDrivers()`.
 Carve-out (not this pass): the grok compaction row below was rewritten to

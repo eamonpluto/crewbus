@@ -3621,7 +3621,7 @@ if (workerAutoBudgetMinutesRaw !== undefined && !(workerAutoBudgetMinutes > 0)) 
 }
 
 // Control-plane M1: `launch` validates the plan against
-// Control-plane M1: `harnesses [detect]` lists the 8 drivers with live
+// Control-plane M1: `harnesses [detect]` lists the 9 drivers with live
 // binary presence. Missing binaries = "not installed", never FAIL.
 function cmdHarnesses(args) {
   const rows = detectHarnessBinaries();
@@ -7350,7 +7350,7 @@ Messaging (primitive — just a tool call, whenever you want):
       → 403) via --allow-remote-spawn. Remote cwd must sit under --workdir-root when set. Remote spawn/kill append to logs/audit.jsonl.
       Control plane (M1): POST /api/launch validates the launch plan then
       boots via the same core (same OPT-IN + secret gates; --dry-run previews
-      without booting); GET /api/harnesses lists the 8 drivers with binary
+      without booting); GET /api/harnesses lists the 9 drivers with binary
       presence; GET /api/routes + /healthz publish --advertise-routes hints;
       --pair-qrcode prints a one-time crewbus://pair URL at boot (needs
       --from <worker-auto>; same mint + audit as relay pair).
@@ -7389,7 +7389,7 @@ Messaging (primitive — just a tool call, whenever you want):
   crewbus doctor [--harness <list>] [--board <path>]
 
   crewbus harnesses [detect] [--json]
-    (control-plane detect: lists the 8 drivers with binary presence +
+    (control-plane detect: lists the 9 drivers with binary presence +
      version + brief channel + resume support. Missing binaries mean
      "not installed", never FAIL.)
   crewbus relay pair qr --from <worker-auto> [--label <device>] [--ttl 10m] [--routes <url,url>] [--json]

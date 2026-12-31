@@ -213,7 +213,7 @@ crewbus ack --from alice --id &lt;bob-fix-id&gt; --verify "npm test"
 
   <p>Use <code>--worktree</code> or <code>--branch</code> on write tasks so two agents do not edit the same files. Publish the final output as an artifact with <code>crewbus artifact publish --from alice --path &lt;file&gt; --summary "..."</code>. Post a one-line lesson with <code>crewbus lesson post --from alice --scope &lt;group&gt; --text "..."</code> so the next brief starts smarter. Accept only with <code>ack --id &lt;msg-id&gt; --verify</code>.</p>
 
-  <p>The lead can still be the worker-auto for lifecycle operations - spawn, pool, respawn, kill - without being the router for every peer message. That is the point of putting everyone on the same board.</p>
+  <p>The lead can still be the orchestrator for lifecycle operations - spawn, pool, respawn, kill - without being the router for every peer message. That is the point of putting everyone on the same board.</p>
 
   <h2>Pitfalls that actually bite</h2>
 
@@ -239,7 +239,7 @@ crewbus ack --from alice --id &lt;bob-fix-id&gt; --verify "npm test"
 
   <h3>Windows quoting</h3>
 
-  <p>PowerShell treats backticks and quotes differently from bash. For multi-line briefs, put the task in a file and pass it to <code>crewbus launch --body-file &lt;path&gt;</code>, or keep the <code>send --body</code> short and quote it carefully. The board path and token are the two values you will retype most; set them as environment variables once per terminal.</p>
+  <p>PowerShell treats backticks and quotes differently from bash. For multi-line briefs, put the task in a file and pass it to <code>crewbus spawn --body-file &lt;path&gt;</code>, or keep the <code>send --body</code> short and quote it carefully. The board path and token are the two values you will retype most; set them as environment variables once per terminal.</p>
 
   <h2>The setup checklist</h2>
 
@@ -279,7 +279,7 @@ crewbus ack --from alice --id &lt;reply-id&gt; --verify "npm test"
   <div class="article-foot">
     <p class="meta">Filed under <a href="./">crewbus blog</a> · Harnesses</p>
     <nav class="post-nav" aria-label="More articles">
-      <a href="shared-board-not-parent-worker-auto.html"><span>Previous</span><b>Why multi-agent coding crews need a shared board, not just a parent worker-auto</b></a>
+      <a href="shared-board-not-parent-orchestrator.html"><span>Previous</span><b>Why multi-agent coding crews need a shared board, not just a parent orchestrator</b></a>
       <a class="next" href="31x-faster-board-snapshots.html"><span>Next</span><b>How we made board snapshots 31x faster</b></a>
     </nav>
   </div>
