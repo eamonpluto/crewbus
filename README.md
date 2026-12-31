@@ -500,12 +500,9 @@ crewbus spawn-kill --from you --to alice[,bob]          # terminate by recorded 
 crewbus spawn-kill --from you --all
 ```
 
-### Launch wizard, harness detect, and pairing (control plane)
+### Spawn, harness detect, and pairing (control plane)
 
-`launch` is the guided front door over `spawn`: it validates your plan,
-previews the exact commands, then boots through the same spawn loop (same
-RBAC, same audit). Nothing about `spawn` changes — use whichever surface
-you prefer.
+`crewbus spawn` is the single CLI command for booting workers (with `--body-file`, `--permission`, `--yes`, and `--dry-run` consolidated from the old `launch` wrapper). `bin/lib/launch.js` continues to validate `POST /api/launch` against `packages/contracts/launch.json`.
 
 ```powershell
 # what can run here? (missing binary = not installed, never FAIL)
@@ -530,7 +527,7 @@ anything long); `--to` and `--count` together warn (`--to` wins);
 `--worktree` and `--branch` are exclusive; permission ladder is
 `supervised` (default) | `autoEdits` | `auto` | `full`
 (`full` needs `--i-understand-danger`); cursor/antigravity
-cannot resume (one-shot briefs — the wizard warns, never fakes it).
+cannot resume (one-shot briefs).
 
 Pair a phone without sharing the relay secret:
 
@@ -612,7 +609,7 @@ Set `CREWBUS_AGENT=<you>` once per terminal so hooks know who you are.
 | grok-build (`grok`) | `grok mcp add --scope project crewbus -- node ./bin/crewbus-mcp.js`, grant `/hooks-trust` | Stop hook (turn end) + PostToolUse same-turn notes + `crewbus-inbox` skill starting a persistent `monitor` (~1s event stream) for real-time wakes |
 | Cursor | `crewbus` MCP (`.cursor/mcp.json`, approve/enable in settings) | sessionStart + stop hooks (`.cursor/hooks.json`, Claude-compatible envelope) |
 | Qwen Code (`qwen`) | stdio MCP (`.qwen/settings.json`) | SessionStart + Stop hooks + PostCompact (`.qwen/settings.json`, block continuation envelope) |
-| DeepSeek Harness (`deepseek`) | crewbus MCP via `@deepseek-ai/dsh-mcp-client` row in `.dsh/crewbus.overlay.yml` (spawn/launch pass the overlay with `--patch`; DSH does not auto-discover it) | SessionStart + Stop through the experimental `@deepseek-ai/dsh-hooks-claude-code` bridge (`.dsh/crewbus-hooks.json`; SessionStart returns JSON `hookSpecificOutput.additionalContext`); no compaction event |
+| DeepSeek Harness (`deepseek`) | crewbus MCP via `@deepseek-ai/dsh-mcp-client` row in `.dsh/crewbus.overlay.yml` (spawn passes the overlay with `--patch`; DSH does not auto-discover it) | SessionStart + Stop through the experimental `@deepseek-ai/dsh-hooks-claude-code` bridge (`.dsh/crewbus-hooks.json`; SessionStart returns JSON `hookSpecificOutput.additionalContext`); no compaction event |
 | anything else | `send` / `inbox` / `listen` CLI | poll `inbox` at session start + after each task |
 
 DeepSeek notes: install the hooks bridge and its required peer once per profile
