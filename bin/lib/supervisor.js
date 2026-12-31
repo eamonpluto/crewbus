@@ -530,6 +530,7 @@ export async function reconcileOnce(d, ctx = {}) {
   }
 
   const loaded = loadManifests(d, { onWarning: (m) => warnings.push(m) });
+  if (Array.isArray(loaded.warnings)) for (const w of loaded.warnings) if (!warnings.includes(w)) warnings.push(w);
   const manifests = loaded.manifests || [];
   const runtimes = {};
   for (const m of manifests) {
@@ -666,6 +667,7 @@ export function writeStatus(d, opts = {}) {
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
   const warnings = [];
   const loaded = loadManifests(d, { onWarning: (m) => warnings.push(m) });
+  if (Array.isArray(loaded.warnings)) for (const w of loaded.warnings) if (!warnings.includes(w)) warnings.push(w);
   const manifests = loaded.manifests || [];
   const lease = readLease(d);
   const liveLease = leaseIsLive(d, { now });
