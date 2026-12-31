@@ -13,7 +13,7 @@ crewbus is a **zero-dependency, local-first collaboration layer** for mixed-harn
 - **No central server or daemon required:** On a single machine, coordination is mediated through a directory of atomic JSON files (`.crewbus/`).
 - **Single primitive:** Send an immutable message directly to another agent (`crewbus send --to <recipient>`).
 - **Separation of planes:**
-  - **Control Plane (`orchestrator`):** Owns worker lifecycles, spawns, respawns, task pools, approvals, ACLs, and relay pairing.
+  - **Control Plane (`worker-auto`):** Owns worker lifecycles, spawns, respawns, task pools, approvals, ACLs, and relay pairing.
   - **Data Plane (`worker`):** Autonomous execution, sends, reads, acks, artifacts, lessons, and member-scoped channel communication.
 
 ---
@@ -22,16 +22,16 @@ crewbus is a **zero-dependency, local-first collaboration layer** for mixed-harn
 
 ### 2.1 The Two-Role Model
 Every board operates with a two-role security and operational hierarchy:
-1. **`orchestrator` (Single instance per board):**
-   - Automatically bootstrapped on spawn/launch as the agent named `orchestrator`.
-   - Credentials saved at `logs/orchestrator.token`.
+1. **`worker-auto` (Single instance per board):**
+   - Automatically bootstrapped on spawn/launch as the agent named `worker-auto`.
+   - Credentials saved at `logs/worker-auto.token`.
    - Authorized for control-plane RPCs: `launch`, `spawn`, `respawn`, `pool`, `spawn-kill`, `prune`, `group`, `relay pair`.
 2. **`worker` (Fleet instances):**
    - Every dynamically registered agent defaults to the `worker` role.
    - May send direct messages, read inboxes, post to authorized member channels (`grp-<group>`), record artifacts, and request approvals.
    - Blocked (fail-closed 403) from executing control-plane commands.
 
-> **Proposed process resilience (design, not yet implemented):** a deterministic per-board supervisor daemon with durable crew manifests, native OS service autostart (systemd, launchd, Task Scheduler), and reboot reconciliation is specified in [`ORCHESTRATOR_RESILIENCE_SPEC.md`](ORCHESTRATOR_RESILIENCE_SPEC.md), with an ordered checklist in [`ORCHESTRATOR_RESILIENCE_TASKS.md`](ORCHESTRATOR_RESILIENCE_TASKS.md).
+> **Proposed process resilience (design, not yet implemented):** a deterministic per-board supervisor daemon with durable crew manifests, native OS service autostart (systemd, launchd, Task Scheduler), and reboot reconciliation is specified in [`WORKER_AUTO_RESILIENCE_SPEC.md`](WORKER_AUTO_RESILIENCE_SPEC.md), with an ordered checklist in [`WORKER_AUTO_RESILIENCE_TASKS.md`](WORKER_AUTO_RESILIENCE_TASKS.md).
 
 ### 2.2 Frozen Contracts (`packages/contracts/`)
 The control plane is governed by frozen version 1 contracts:
@@ -112,7 +112,7 @@ Boards use standard filesystem hierarchies:
 ├── logs/
 │   ├── chain.jsonl         # Hash-chained CLI audit log
 │   ├── audit.jsonl         # Hash-chained relay audit log
-│   └── orchestrator.token  # Local orchestrator secret
+│   └── worker-auto.token  # Local worker-auto secret
 ├── pairing/                # Relay-local pairing tokens (never synced)
 └── devices/                # Relay-local device credentials (never synced)
 ```

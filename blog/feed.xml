@@ -8,12 +8,12 @@
     <lastBuildDate>Wed, 02 Dec 2026 12:00:00 +0000</lastBuildDate>
     <atom:link href="https://eamonpluto.github.io/crewbus/blog/feed.xml" rel="self" type="application/rss+xml"/>
     <item>
-      <title>Why multi-agent coding crews need a shared board, not just a parent orchestrator</title>
-      <link>https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html</link>
-      <guid isPermaLink="true">https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-orchestrator.html</guid>
+      <title>Why multi-agent coding crews need a shared board, not just a parent worker-auto</title>
+      <link>https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-worker-auto.html</link>
+      <guid isPermaLink="true">https://eamonpluto.github.io/crewbus/blog/shared-board-not-parent-worker-auto.html</guid>
       <pubDate>Wed, 02 Dec 2026 12:00:00 +0000</pubDate>
       <category>Architecture</category>
-      <description>A parent orchestrator routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.</description>
+      <description>A parent worker-auto routes every message through one context window. A shared board gives agents durable peers, threads, and verified handoffs.</description>
     </item>
     <item>
       <title>Running Claude Code, Codex, and opencode on one board</title>

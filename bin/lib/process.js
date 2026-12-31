@@ -195,7 +195,7 @@ export function laneObservation(d, manifest, lane, runtime, nowInput) {
   if (pid !== null && !stale) alive = pidAlive(pid);
   let reply = null;
   if (name) {
-    const spawnedBy = (agent && agent.spawnedBy) || (manifest && manifest.kind === "crew" ? "orchestrator" : null);
+    const spawnedBy = (agent && agent.spawnedBy) || (manifest && manifest.kind === "crew" ? "worker-auto" : null);
     const briefId = laneSpec.briefId || (agent && agent.briefId);
     if (spawnedBy && briefId) {
       try {

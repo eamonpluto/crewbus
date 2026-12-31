@@ -19,10 +19,10 @@ import http from "node:http";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { boardDir, requireBoard, getFlag, fail, writeJson, listJson, cleanWebName, readJson, readBoardMeta, writeBoardMeta, gitRevForBoard, newId, MAX_SPAWN, MAX_BODY_CHARS, writeExclusiveJson } from "./store.js";
-import { readAgent, agentTokenMatches, authorizeCheck, ensureOrchestrator, mintToken, newSalt, hashToken, touchAgent, timingSafeEqualStr } from "./identity.js";
+import { readAgent, agentTokenMatches, authorizeCheck, ensureWorkerAuto, mintToken, newSalt, hashToken, touchAgent, timingSafeEqualStr } from "./identity.js";
 import { readDMs, readVisible, ackedIds, ackedIdSet, findMessageById, deliverDMs, parseRecipients } from "./mail.js";
-import { workerStatus, pidAlive, killWorkers, bootWorker, buildSpawnPrompt, buildSpawnTarget, formatSpawnCmd, installCliToUserPath, ensureBoardCliShim, buildOrchestratorPrompt, provisionOrchestrator,
-           ORCHESTRATOR_NAME, isPidStale, parseModelList, parseReasoningList, modelForIndex, reasoningForIndex } from "./spawn.js";
+import { workerStatus, pidAlive, killWorkers, bootWorker, buildSpawnPrompt, buildSpawnTarget, formatSpawnCmd, installCliToUserPath, ensureBoardCliShim, buildWorkerAutoPrompt, provisionWorkerAuto,
+           WORKER_AUTO_NAME, isPidStale, parseModelList, parseReasoningList, modelForIndex, reasoningForIndex } from "./spawn.js";
 import { groupTelemetryData, collectBatch, gatherTelemetry, listBatches } from "./groups.js";
 import { httpJson } from "./sync.js";
 import { readChainRecords, verifyChainRecords, appendChainRecord, readHold, readBoardQuotas } from "./export.js";
@@ -381,7 +381,7 @@ export async function handleApiAck(d, body) {
 
 // Approval verdicts from the console (mirrors /api/ack: JSON-only,
 // token-checked POST handler). Any valid identity may answer — the
-// worker-side sender check (verdicts only from the orchestrator) is the real
+// worker-side sender check (verdicts only from the workerAuto) is the real
 // gate, NOT here. The verdict is posted as a DM reply (replyTo=request id,
 // to=requester) so it lands in the requester's inbox.
 export async function handleApiApprove(d, body) {
@@ -869,7 +869,7 @@ details.tech-details summary { cursor: pointer; font-weight: 500; user-select: n
     <div class="sidebar-footer">
       <div class="identity-badge" onclick="approotNavTo('sec-settings')">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span id="who-display">orchestrator</span>
+        <span id="who-display">worker-auto</span>
       </div>
       <button type="button" onclick="window.open('/pair','_blank')" title="Pair Mobile App (QR)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></button>
     </div>
@@ -1131,7 +1131,7 @@ details.tech-details summary { cursor: pointer; font-weight: 500; user-select: n
           <b>Tab Identity &amp; Auth</b>
           <p class="dim">Configure credentials for this browser session.</p>
           <div style="display:flex;gap:8px;margin-top:8px">
-            <input id="who" placeholder="Agent Name (e.g. orchestrator)">
+            <input id="who" placeholder="Agent Name (e.g. workerAuto)">
             <input id="tok" type="password" placeholder="Token abt-…">
             <button id="save" class="btn-primary">Save Creds</button>
           </div>
@@ -1933,7 +1933,7 @@ async function kill(names){
   var r=await fetch('/api/kill',{
     method:'POST',
     headers:{'content-type':'application/json'},
-    body:JSON.stringify({from:c.from||'orchestrator',token:c.token||undefined,workers:names})
+    body:JSON.stringify({from:c.from||'worker-auto',token:c.token||undefined,workers:names})
   });
   var j=await r.json();
   if(!r.ok){ say('kill failed: '+(j.error||r.status),true); return; }
@@ -1946,7 +1946,7 @@ async function ackOne(id){
   var r=await fetch('/api/ack',{
     method:'POST',
     headers:{'content-type':'application/json'},
-    body:JSON.stringify({from:c.from||'orchestrator',token:c.token||undefined,id:id})
+    body:JSON.stringify({from:c.from||'worker-auto',token:c.token||undefined,id:id})
   });
   var j=await r.json();
   if(!r.ok) say('ack failed: '+(j.error||r.status),true);
@@ -1961,7 +1961,7 @@ async function decide(id, decision, reason){
     var r=await fetch('/api/approve',{
       method:'POST',
       headers:{'content-type':'application/json'},
-      body:JSON.stringify({from:c.from||'orchestrator',token:c.token||undefined,id:id,decision:decision,reason:actualReason})
+      body:JSON.stringify({from:c.from||'worker-auto',token:c.token||undefined,id:id,decision:decision,reason:actualReason})
     });
     var j=await r.json();
     if(!r.ok){ say('approval decision failed: '+(j.error||r.status),true); return; }
@@ -1988,7 +1988,7 @@ if(btnAckAll){
     fetch('/api/ack',{
       method:'POST',
       headers:{'content-type':'application/json'},
-      body:JSON.stringify({from:c.from||'orchestrator',token:c.token||undefined,all:true})
+      body:JSON.stringify({from:c.from||'worker-auto',token:c.token||undefined,all:true})
     }).then(function(r){return r.json();}).then(function(j){say('acked all');refresh();});
   };
 }
@@ -2013,7 +2013,7 @@ async function doLaunch(dryRun){
   var c=creds();
 
   var payload={
-    from: c.from||'orchestrator',
+    from: c.from||'worker-auto',
     token: c.token||undefined,
     harness: harnessStr,
     harnesses: harnesses,
@@ -2680,7 +2680,7 @@ export async function handleWebDashboardRoute(req, res, url, d) {
       res.end(JSON.stringify({ error: "loopback only" }));
       return true;
     }
-    for (const name of [ORCHESTRATOR_NAME]) {
+    for (const name of [WORKER_AUTO_NAME]) {
       const tokenFile = path.join(d.root, "logs", `${name}.token`);
       let tok = "";
       try { tok = fs.readFileSync(tokenFile, "utf8").trim(); } catch {}
@@ -2783,12 +2783,12 @@ export async function handleWebDashboardRoute(req, res, url, d) {
       const ttlMs = 10 * 60 * 1000;
       const doc = {
         tokenHash: hashToken(token, salt), salt, label: "dashboard-oneclick",
-        createdBy: ORCHESTRATOR_NAME, createdAt: new Date(now).toISOString(),
+        createdBy: WORKER_AUTO_NAME, createdAt: new Date(now).toISOString(),
         expiresAt: new Date(now + ttlMs).toISOString(),
       };
       fs.mkdirSync(path.join(d.root, "pairing"), { recursive: true });
       writeJson(pairingPath(d, doc.tokenHash), doc);
-      try { appendChainRecord(d, ORCHESTRATOR_NAME, "pair", { label: "dashboard-oneclick", expiresAt: doc.expiresAt }); } catch {}
+      try { appendChainRecord(d, WORKER_AUTO_NAME, "pair", { label: "dashboard-oneclick", expiresAt: doc.expiresAt }); } catch {}
       const relayDoc = readRelayState(d);
       const envId = (relayDoc && relayDoc.envId) || ("board:" + path.basename(d.root));
       let routes = (relayDoc && Array.isArray(relayDoc.advertisedRoutes) && relayDoc.advertisedRoutes.length > 0)
@@ -2834,9 +2834,9 @@ export async function cmdWeb(args) {
   ensureBoardCliShim(d);
   const host = getFlag(args, "--host") || "0.0.0.0";
   const port = Number(getFlag(args, "--port") || 0);
-  // Same local auto-provision as `serve`: the board's single orchestrator is
-  // ensured on boot (minted on first use, token at logs/orchestrator.token).
-  try { ensureOrchestrator(d); } catch {}
+  // Same local auto-provision as `serve`: the board's single worker-auto is
+  // ensured on boot (minted on first use, token at logs/worker-auto.token).
+  try { ensureWorkerAuto(d); } catch {}
   if (!(port >= 0 && port < 65536)) fail("--port must be 0-65535 (0 = random)");
   if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && host !== "0.0.0.0") {
     process.stderr.write(`crewbus: warning: binding non-local ${host} — the dashboard has no auth, anyone who can reach it can read the board\n`);
@@ -3165,9 +3165,9 @@ export async function handleApiKill(d, body) {
 // CLI); dryRun previews exact commands without booting; live delivers the
 // brief + boots via bootWorker (same core as CLI spawn/remoteSpawn).
 export async function handleApiLaunch(d, body) {
-  const from = ORCHESTRATOR_NAME;
+  const from = WORKER_AUTO_NAME;
   const token = body && body.token !== undefined && body.token !== null && String(body.token) !== "" ? String(body.token) : undefined;
-  ensureOrchestrator(d);
+  ensureWorkerAuto(d);
   if (token) {
     const rec = readAgent(d, from);
     if (!rec || !(rec.tokenHash || rec.token) || !agentTokenMatches(rec, token)) return { status: 403, payload: { error: "bad token" } };
@@ -3182,12 +3182,12 @@ export async function handleApiLaunch(d, body) {
   const harnesses = Array.isArray(p.harnesses) && p.harnesses.length > 0 ? p.harnesses : [p.harness || "opencode"];
   const models = Array.isArray(p.models) ? p.models : parseModelList(p.model);
   const reasonings = Array.isArray(p.reasonings) ? p.reasonings : parseReasoningList(p.reasoning);
-  const coordModel = p.orchestratorModel !== undefined && p.orchestratorModel !== null && String(p.orchestratorModel).trim() !== ""
-    ? String(p.orchestratorModel).trim() : modelForIndex(models, 0);
-  const coordReasoning = p.orchestratorReasoning !== undefined && p.orchestratorReasoning !== null && String(p.orchestratorReasoning).trim() !== ""
-    ? String(p.orchestratorReasoning).trim() : reasoningForIndex(reasonings, 0);
-  const orchestratorMode = "auto";
-  const orchestratorTarget = ORCHESTRATOR_NAME;
+  const coordModel = p.workerAutoModel !== undefined && p.workerAutoModel !== null && String(p.workerAutoModel).trim() !== ""
+    ? String(p.workerAutoModel).trim() : modelForIndex(models, 0);
+  const coordReasoning = p.workerAutoReasoning !== undefined && p.workerAutoReasoning !== null && String(p.workerAutoReasoning).trim() !== ""
+    ? String(p.workerAutoReasoning).trim() : reasoningForIndex(reasonings, 0);
+  const workerAutoMode = "auto";
+  const workerAutoTarget = WORKER_AUTO_NAME;
   const names = p.to ? String(p.to).split(",").map((s) => cleanWebName(s)).filter(Boolean)
     : Array.from({ length: p.count }, (_, i) => `${cleanWebName(p.prefix || "w") || "w"}-${i + 1}`);
   if (names.length === 0) return { status: 400, payload: { error: "no worker names (pass to or count)" } };
@@ -3200,7 +3200,7 @@ export async function handleApiLaunch(d, body) {
     const previewBatch = names.length > 1 ? newId("batch") : undefined;
     const rows = names.map((to, i) => {
       const driver = harnesses[i % harnesses.length];
-      const previewPrompt = buildSpawnPrompt({ name: to, orchestrator: orchestratorTarget, subject: p.subject, body: p.body.trim(), replyId: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", rev, cwd, root: d.root });
+      const previewPrompt = buildSpawnPrompt({ name: to, workerAuto: workerAutoTarget, subject: p.subject, body: p.body.trim(), replyId: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", rev, cwd, root: d.root });
       const t = buildSpawnTarget({
         harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i),
         auto: p.permission === "auto" || p.permission === "full" ? true : undefined,
@@ -3210,24 +3210,24 @@ export async function handleApiLaunch(d, body) {
       return { to, harness: driver, command: formatSpawnCmd(t), reasoning: reasoningForIndex(reasonings, i) };
     });
     let coordinator = undefined;
-    if (orchestratorMode === "auto") {
-      const existingLead = readAgent(d, ORCHESTRATOR_NAME);
+    if (workerAutoMode === "auto") {
+      const existingLead = readAgent(d, WORKER_AUTO_NAME);
       // Stale-pid guard (C2): reuse only a live, non-stale coordinator; a
       // pid-recycled after reboot record gets the fresh-provision branch.
       const standing = existingLead && typeof existingLead.spawnedPid === "number" && pidAlive(existingLead.spawnedPid) && !isPidStale(existingLead.spawnedPid, existingLead.spawnedAt);
       if (standing) {
-        coordinator = { name: ORCHESTRATOR_NAME, action: "reused", pid: existingLead.spawnedPid, note: "live coordinator already running" };
+        coordinator = { name: WORKER_AUTO_NAME, action: "reused", pid: existingLead.spawnedPid, note: "live coordinator already running" };
       } else if (existingLead && existingLead.offboarded) {
-        coordinator = { name: ORCHESTRATOR_NAME, action: "skipped", reason: "lane is offboarded" };
+        coordinator = { name: WORKER_AUTO_NAME, action: "skipped", reason: "lane is offboarded" };
       } else {
         const coordDriver = harnesses[0] || "opencode";
-        const previewCoordPrompt = buildOrchestratorPrompt({
-          name: ORCHESTRATOR_NAME, subject: p.subject, body: p.body.trim(), batch: previewBatch,
+        const previewCoordPrompt = buildWorkerAutoPrompt({
+          name: WORKER_AUTO_NAME, subject: p.subject, body: p.body.trim(), batch: previewBatch,
           workers: names.map((name, i) => ({ name, id: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", harness: harnesses[i % harnesses.length] })),
           cwd, root: d.root, auto: p.permission === "auto" || p.permission === "full",
         });
         coordinator = {
-          name: ORCHESTRATOR_NAME, action: "created", harness: coordDriver, model: coordModel,
+          name: WORKER_AUTO_NAME, action: "created", harness: coordDriver, model: coordModel,
           ...(coordReasoning ? { reasoning: coordReasoning } : {}), wouldProvision: true,
           promptPreview: previewCoordPrompt.slice(0, 400),
         };
@@ -3253,25 +3253,25 @@ export async function handleApiLaunch(d, body) {
     const itemReasoning = reasoningForIndex(reasonings, i);
     const spawnOpts = { harness: driver, cmd: body && body.cmd ? String(body.cmd) : undefined, model: modelForIndex(models, i), reasoning: itemReasoning, auto, maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root, prompt: null };
     try {
-      const r = bootWorker(d, spawnOpts, { to, id, from, orchestrator: orchestratorTarget, subject: p.subject, body: p.body.trim(), rev, logDir });
+      const r = bootWorker(d, spawnOpts, { to, id, from, workerAuto: workerAutoTarget, subject: p.subject, body: p.body.trim(), rev, logDir });
       workers.push({ name: to, pid: r.pid, replyId: id, log: r.logPath, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}) });
     } catch (e) {
       workers.push({ name: to, replyId: id, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}), error: String((e && e.message) || e) });
     }
   }
   let coordinator = undefined;
-  if (orchestratorMode === "auto") {
+  if (workerAutoMode === "auto") {
     const coordHarness = harnesses[0] || "opencode";
     const coordSpawnOpts = { harness: coordHarness, cmd: body && body.cmd ? String(body.cmd) : undefined, model: coordModel, reasoning: coordReasoning, auto, cwd, root: d.root, prompt: null };
     try {
-      coordinator = provisionOrchestrator(d, {
+      coordinator = provisionWorkerAuto(d, {
         spawnOpts: coordSpawnOpts,
         subject: p.subject, body: p.body.trim(), rev, logDir,
         workers: res.items.map((it, i) => ({ name: it.to, id: it.id, harness: harnesses[i % harnesses.length] })),
         batch: res.batch, auto,
       });
     } catch (e) {
-      coordinator = { action: "skipped", reason: `coordinator boot error: ${String((e && e.message) || e)}`, orchestratorName: ORCHESTRATOR_NAME };
+      coordinator = { action: "skipped", reason: `coordinator boot error: ${String((e && e.message) || e)}`, workerAutoName: WORKER_AUTO_NAME };
     }
   }
   return { status: 200, payload: { ok: true, cwd, workers, coordinator, warnings: v.warnings } };

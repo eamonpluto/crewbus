@@ -166,7 +166,7 @@ export function ensureSender(d, agent, token) { // line 387
   if (!rec) {
     const sentinel = reservedNameReason(agent);
     if (sentinel) fail(sentinel);
-    if (isBoardFrozen(d)) fail(`board is frozen — new registrations refused (ask the orchestrator to register --from orchestrator --for ${agent})`);
+    if (isBoardFrozen(d)) fail(`board is frozen — new registrations refused (ask the worker-auto to register --from worker-auto --for ${agent})`);
     const fresh = mintToken();
     const salt = newSalt();
     // Fresh claims race (parallel first sends): exactly one may win, via
@@ -325,8 +325,8 @@ export const RESERVED_SENTINELS = ["unknown", "me", "you"];
 
 export function reservedNameReason(agent) {
   const s = String(agent || "").trim().toLowerCase();
-  if (s === ORCHESTRATOR_NAME) {
-    return `"${agent}" is reserved for the board orchestrator (auto-provisioned by spawn; do not register it)`;
+  if (s === WORKER_AUTO_NAME) {
+    return `"${agent}" is reserved for the board worker-auto (auto-provisioned by spawn; do not register it)`;
   }
   return RESERVED_SENTINELS.includes(s)
     ? `"${agent}" is a reserved sentinel name (amnesia-throwaway) - identity lost? run: crewbus recover, then re-register/claim your real name`
@@ -336,33 +336,33 @@ export function reservedNameReason(agent) {
 // ---------------------------------------------------------------------------
 // RBAC: two roles only.
 //
-//   orchestrator — the board's single control-plane identity. Reads and writes
+//   worker-auto — the board's single control-plane identity. Reads and writes
 //                  everything: spawn/respawn/kill, approvals, groups, channels,
 //                  ACLs, pairing, admin operations. The board bootstraps exactly
-//                  one, named `orchestrator` (see ensureOrchestrator).
+//                  one, named `worker-auto` (see ensureWorkerAuto).
 //   worker       — the data plane. send/inbox/ack/redeliver/lock, artifacts,
 //                  lessons, member-scoped channel posts. No control-plane acts.
 //
 // Records with any other/missing role are treated as workers (safe fallback:
-// an unknown role can never gain orchestrator powers).
+// an unknown role can never gain worker-auto powers).
 // Reads that are not routed through authorize() stay default-open.
 // ---------------------------------------------------------------------------
 
-export const ORCHESTRATOR_NAME = "orchestrator";
-export const VALID_ROLES = ["orchestrator", "worker"];
+export const WORKER_AUTO_NAME = "worker-auto";
+export const VALID_ROLES = ["worker-auto", "worker"];
 
-// Worker-allowed write/read actions. Everything else is orchestrator-only.
+// Worker-allowed write/read actions. Everything else is worker-auto-only.
 const WORKER_ACTIONS = new Set([
   "send", "inbox", "ack", "redeliver", "lock", "artifact-write", "lesson-write",
   "hold-status",
 ]);
-// Explicit orchestrator-only supervisor control actions (complete, stop,
+// Explicit worker-auto-only supervisor control actions (complete, stop,
 // resume, adopt). Workers are always refused these.
 export const SUPERVISOR_ACTIONS = new Set(["supervise"]);
 
 export function cleanRole(raw) { // line 472
   const r = String(raw || "").trim().toLowerCase();
-  if (!VALID_ROLES.includes(r)) fail(`invalid --role "${raw}" (want orchestrator|worker)`);
+  if (!VALID_ROLES.includes(r)) fail(`invalid --role "${raw}" (want worker-auto|worker)`);
   return r;
 }
 
@@ -412,8 +412,8 @@ export function isBoardFrozen(d) { // line 523
   return readBoardAcl(d).frozen === true;
 }
 
-// Every self-registering identity is a worker. The orchestrator is minted only
-// by ensureOrchestrator (spawn/bootstrap) or an explicit orchestrator grant.
+// Every self-registering identity is a worker. The worker-auto is minted only
+// by ensureWorkerAuto (spawn/bootstrap) or an explicit worker-auto grant.
 export function defaultRoleForNew(d) { // line 529
   return "worker";
 }
@@ -424,34 +424,34 @@ export function defaultRoleForNew(d) { // line 529
 export function authorizeCheck(d, agent, action, scope) { // line 537
   const role = getRole(d, agent);
   const act = String(action || "");
-  if (role === "orchestrator") {
+  if (role === "worker-auto") {
     // Full control plane.
   } else if (role === "worker") {
     if (act === "channel-post") {
       // Member-scoped: a worker may post only to a group channel it belongs to.
       const targetGroup = scope && scope.channelGroup ? String(scope.channelGroup) : undefined;
       if (!targetGroup) {
-        return { ok: false, reason: `role "worker" may post only to a group channel it belongs to (board channels are orchestrator-only)` };
+        return { ok: false, reason: `role "worker" may post only to a group channel it belongs to (board channels are worker-auto-only)` };
       }
       const gdoc = readGroup(d, targetGroup);
-      if (!gdoc) return { ok: false, reason: `channel group "${targetGroup}" not found (board channels are orchestrator-only)` };
+      if (!gdoc) return { ok: false, reason: `channel group "${targetGroup}" not found (board channels are worker-auto-only)` };
       const members = Array.isArray(gdoc.members) ? gdoc.members : [];
       if (!members.includes(agent)) return { ok: false, reason: `group channel "${targetGroup}" — members only` };
     } else if (SUPERVISOR_ACTIONS.has(act) || !WORKER_ACTIONS.has(act)) {
-      return { ok: false, reason: `role "worker" cannot ${act} (orchestrator only)` };
+      return { ok: false, reason: `role "worker" cannot ${act} (worker-auto only)` };
     }
   } else {
-    return { ok: false, reason: `unknown role "${role}" (want orchestrator|worker)` };
+    return { ok: false, reason: `unknown role "${role}" (want worker-auto|worker)` };
   }
-  // Group-scoped sends: restricted groups need the orchestrator or membership.
+  // Group-scoped sends: restricted groups need the worker-auto or membership.
   const toGroups = (scope && Array.isArray(scope.toGroups)) ? scope.toGroups : [];
   if ((act === "send" || act === "spawn" || act === "pool") && toGroups.length > 0) {
     for (const g of toGroups) {
       const doc = readGroup(d, g);
       if (doc && doc.restricted === true) {
         const members = Array.isArray(doc.members) ? doc.members : [];
-        if (role !== "orchestrator" && !members.includes(agent)) {
-          return { ok: false, reason: `group "${g}" is restricted (member or orchestrator only)` };
+        if (role !== "worker-auto" && !members.includes(agent)) {
+          return { ok: false, reason: `group "${g}" is restricted (member or worker-auto only)` };
         }
       }
     }
@@ -494,10 +494,10 @@ export function mergeAgentDoc(prev, patch) {
 
 // One standing control-plane identity per board. Called by spawn and by the
 // local web/serve servers. Reads the existing token file when it still matches
-// the record; otherwise mints (or rotates) and persists logs/orchestrator.token.
+// the record; otherwise mints (or rotates) and persists logs/worker-auto.token.
 // Never fails for bookkeeping reasons; returns { from, token, created }.
-export function ensureOrchestrator(d) {
-  const name = ORCHESTRATOR_NAME;
+export function ensureWorkerAuto(d) {
+  const name = WORKER_AUTO_NAME;
   const tokenPath = path.join(d.root, "logs", `${name}.token`);
   const readTokenFile = () => {
     try {
@@ -530,7 +530,7 @@ export function ensureOrchestrator(d) {
     salt,
     revokedAt: undefined,
     offboarded: undefined,
-    role: "orchestrator",
+    role: "worker-auto",
     v, hlc,
   });
   // Fresh record: atomic first claim. Existing record (or lost race): rewrite

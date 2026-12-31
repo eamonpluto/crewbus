@@ -28,8 +28,8 @@ const run = (args, extraEnv) => {
   const merged = { ...env, ...(extraEnv || {}) };
   const fi = args.indexOf("--from");
   const who = fi !== -1 && args[fi + 1] && !String(args[fi + 1]).startsWith("--") ? String(args[fi + 1]).toLowerCase() : null;
-  if (who === "orchestrator" && !TOK[who]) {
-    try { const tf = path.join(board, "logs", "orchestrator.token"); if (fs.existsSync(tf)) TOK[who] = fs.readFileSync(tf, "utf8").trim(); } catch {}
+  if (who === "worker-auto" && !TOK[who]) {
+    try { const tf = path.join(board, "logs", "worker-auto.token"); if (fs.existsSync(tf)) TOK[who] = fs.readFileSync(tf, "utf8").trim(); } catch {}
   }
   if (who && TOK[who] && !merged.CREWBUS_TOKEN) merged.CREWBUS_TOKEN = TOK[who];
   const out = execFileSync("node", [CLI, ...args], { env: merged }).toString();
@@ -45,7 +45,7 @@ const check = (label, cond) => {
 };
 
 run(["init", "--board", board]);
-run(["orchestrator", "init"]);
+run(["worker-auto", "init"]);
 
 const worker = "rb1";
 run([
@@ -79,13 +79,13 @@ try {
       if (lp && fs.existsSync(lp)) console.error(`log tail:\n${fs.readFileSync(lp, "utf8").slice(-1500)}`);
     } catch {}
   } else {
-    const dry = run(["respawn", "--from", "orchestrator", "--to", worker, "--auto", "--i-understand-danger", "--dry-run"]);
+    const dry = run(["respawn", "--from", "worker-auto", "--to", worker, "--auto", "--i-understand-danger", "--dry-run"]);
     check("respawn: dry-run previews instead of refusing", dry.includes(`would respawn ${worker}`) && !dry.includes("no harness session id recorded"));
     console.log(`dry-run shape: ${dry.split("\n")[0]}`);
   }
 } finally {
   // never leave a detached opencode worker behind
-  try { poll(["spawn-kill", "--from", "orchestrator", "--all"]); } catch (e) {
+  try { poll(["spawn-kill", "--from", "worker-auto", "--all"]); } catch (e) {
     console.error(`cleanup: spawn-kill failed (${String((e && e.message) || e).split("\n")[0].slice(0, 120)})`);
     try {
       const fallbackDoc = doc || JSON.parse(fs.readFileSync(docPath, "utf8"));

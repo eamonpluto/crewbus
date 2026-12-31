@@ -11,5 +11,5 @@
 - Spawning mixed-harness crews: `--harness claude,opencode,codex`.
 - Dynamic model selection per worker: `--model a,b,c`.
 - Reasoning selection per worker: `--reasoning low,high`; coordinator
-  override `--orchestrator-reasoning <level>`; unset uses harness defaults.
+  override `--worker-auto-reasoning <level>`; unset uses harness defaults.
 - Weighted relay dispatching and survey queries.

@@ -123,7 +123,7 @@ table in `bin/lib/launch.js`.
 
 `--reasoning <level[,level...]>` mirrors `--model`: a single value applies
 to every worker, a comma list cycles in worker order, and
-`--orchestrator-reasoning <level>` overrides the coordinator lane. Unset
+`--worker-auto-reasoning <level>` overrides the coordinator lane. Unset
 means no reasoning flag or setting is emitted at all, so each harness keeps
 its own default. Explicit values are passed through verbatim (max 100
 chars; crewbus does not restrict the level vocabulary):

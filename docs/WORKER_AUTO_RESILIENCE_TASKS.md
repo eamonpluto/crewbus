@@ -1,6 +1,6 @@
-# Orchestrator Resilience — Implementation Tasks
+# Worker-Auto Resilience — Implementation Tasks
 
-Companion to [ORCHESTRATOR_RESILIENCE_SPEC.md](ORCHESTRATOR_RESILIENCE_SPEC.md).
+Companion to [WORKER_AUTO_RESILIENCE_SPEC.md](WORKER_AUTO_RESILIENCE_SPEC.md).
 This is the execution checklist for the deterministic supervisor, durable
 crew state, provider failure/usage-limit recovery, OS service autostart,
 and reboot recovery.
@@ -40,7 +40,7 @@ Suggested delivery slices (each independently reviewable):
 
 - [ ] Add `packages/contracts/supervisor.json` defining:
   - crew manifest v1 (`kind`, `state`, worker desired states, policy keys,
-    orchestrator spec, worker spec, resolution);
+    worker-auto spec, worker spec, resolution);
   - runtime phases and run journal phases;
   - `supervisor status --json` top-level shape (including
     `providerLimits` and per-lane quota fields);
@@ -112,7 +112,7 @@ and no operation can mutate after detecting lease loss.
 
 - [ ] Implement `bin/lib/crew-store.js`:
   - IDs/paths: `newCrewId()`, `crewManifestPath`, `crewRuntimePath`,
-    `orchestratorRuntimePath`, `runPath`.
+    `workerAutoRuntimePath`, `runPath`.
   - Manifest CRUD: create, read, list, update under per-crew lock, resolve
     (`completed|failed|stopped|needs_attention`), re-arm (`active`), adopt.
   - Strict manifest validation: known `kind`, known `state`/`desired`,
@@ -120,7 +120,7 @@ and no operation can mutate after detecting lease loss.
     required semantics, safe relative board paths, schema version handling.
     Corrupt/invalid manifests are quarantined (`.corrupt-<stamp>`) with a
     warning, never deleted silently.
-  - Runtime CRUD for per-crew lanes and board-level orchestrator under
+  - Runtime CRUD for per-crew lanes and board-level worker-auto under
     lock; merge-safe updates; runtime rebuild fallback when file missing.
     Include `failureClass`, `quotaScope`, `quotaFailures`,
     `quotaBlockedUntil`, and phase `quota_blocked`.
@@ -130,12 +130,12 @@ and no operation can mutate after detecting lease loss.
     exact run log path is mandatory for later provider-failure
     classification.
   - Validate policy quota keys and optional `quotaScope` (1–64 chars from
-    `[a-z0-9._:-]`) on orchestrator/worker specs; preserve/reject unknown
+    `[a-z0-9._:-]`) on worker-auto/worker specs; preserve/reject unknown
     fields per contract rules.
   - Runtime quota counters are separate from crash `respawns`; `attempts`
     remains the launch audit count.
   - Helpers for reading all active/orchestrated manifests and deriving
-    board-level orchestrator desired state per spec §6.2.
+    board-level worker-auto desired state per spec §6.2.
 - [ ] Add atomic write/quarantine behavior consistent with `store.js`
   conventions (`writeJson`, temp+rename).
 - [ ] Tests:
@@ -144,7 +144,7 @@ and no operation can mutate after detecting lease loss.
   - concurrent manifest updates under lock lose no fields;
   - runtime missing fallback and epoch/version fields;
   - run intent lifecycle;
-  - orchestrator desired calculation across `crew`, `orchestrator`,
+  - worker-auto desired calculation across `crew`, `worker-auto`,
     `pool`, `ad-hoc`, stopped/completed manifests.
 
 **Done when:** manifests/runtime are the single source of truth consumed by
@@ -177,8 +177,8 @@ the planner/reconciler and can be inspected without the supervisor running.
   - preserve existing behavior/fields when metadata is absent.
 - [ ] Write run intent/result records around managed launches through a
   shared helper; existing direct CLI paths can opt in after R1.5.
-- [ ] Update `provisionOrchestrator`/orchestrator provenance so
-  orchestrator launches can carry `crewId`/`runId`/host markers too.
+- [ ] Update `provisionWorkerAuto`/worker-auto provenance so
+  worker-auto launches can carry `crewId`/`runId`/host markers too.
 - [ ] Tests:
   - host id persists across calls and can be overridden;
   - boot id probe returns string/null without throwing on unsupported OS;
@@ -273,7 +273,7 @@ cannot hit unrelated pids or leave harness children behind.
     `respectProviderLimits`, `maxQuotaFailures`, reset+grace vs opaque
     `[2m,5m,15m]` schedule, reset-too-far and budget/deadline stop;
   - `deterministicJitter(scope, lane, resetAt, maxMs)` stable hash to
-    `0..maxMs` (orchestrator uses no jitter per spec).
+    `0..maxMs` (worker-auto uses no jitter per spec).
 - [ ] Implement `bin/lib/provider-limits.js` shared pause store at
   `.crewbus/supervisor/provider-limits.json`:
   - `readProviderLimits(d)`, `withProviderLimitLock(d, scope, fn)` using
@@ -327,8 +327,8 @@ logic.
 **Depends:** R0.5, R0.6
 
 - [ ] Implement `bin/lib/supervisor-plan.js` as pure function(s):
-  `planReconcile({ manifests, runtimes, orchestratorRuntime, laneSnapshots, activeLeases, providerLimits, now })`
-  returning `{ laneUpdates, manifestUpdates, providerLimitUpdates?, actions, orchestratorAction }`.
+  `planReconcile({ manifests, runtimes, workerAutoRuntime, laneSnapshots, activeLeases, providerLimits, now })`
+  returning `{ laneUpdates, manifestUpdates, providerLimitUpdates?, actions, workerAutoAction }`.
 - [ ] Encode all classification and transition rules from spec §6/§7:
   - statuses: pending, launching, running, exited, completed, stopped,
     exhausted, needs_attention, uncertain, quota_blocked;
@@ -349,13 +349,13 @@ logic.
     deterministic jitter or opaque 2/5/15-minute fallback; cap at
     `maxQuotaFailures`; reset beyond `maxQuotaWaitMs` => manual block;
     `quotaAutoResume:false`/respectProviderLimits rules;
-  - launch eligibility for all lanes/orchestrator/pool skips any scope with
+  - launch eligibility for all lanes/worker-auto/pool skips any scope with
     active pause/manual block; extended pause reschedules blocked lanes;
     pause refusal never consumes crash attempts/respawns;
-  - orchestrator desired from active managed manifests + override; restart
+  - worker-auto desired from active managed manifests + override; restart
     from persisted spec; stop on no active crews; cap/backoff/budget;
-    orchestrator quota failure shares pause and resumes without consuming
-    `orchestratorMaxRestarts`;
+    worker-auto quota failure shares pause and resumes without consuming
+    `workerAutoMaxRestarts`;
   - pool queue: launch up to `pool.size`, skip paused scopes while
     preserving queue order, completed/exited frees capacity, no same-name
     respawn, finish when all done;
@@ -365,7 +365,7 @@ logic.
   board IO (testable with fake clocks).
 - [ ] Tests covering every row of the spec failure/classification matrix,
   backoff boundary, caps, healthy reset, budgets, persistent vs oneshot,
-  multiple crews and orchestrator sharing, pool concurrency, and every quota
+  multiple crews and worker-auto sharing, pool concurrency, and every quota
   transition (reset, opaque fallback, cap, manual block, pause extension,
   different scopes, budget expiry while blocked).
 
@@ -378,22 +378,22 @@ business rules beyond executing planned actions.
 
 **Depends:** R0.4, R0.6
 
-- [ ] Update `buildOrchestratorPrompt` with `managed` option (default false
+- [ ] Update `buildWorkerAutoPrompt` with `managed` option (default false
   for legacy behavior/tests):
   - managed text: supervisor owns liveness/auto-respawn and provider-limit
     pauses; inspect with `crewbus supervisor status`/`supervisor limits`;
     do not race respawns, do not spawn/respawn against a paused scope, and
     treat `quota_blocked` lanes as waiting rather than dead; include
     `crewId`; exit instructions require `crewbus supervisor complete --from
-    orchestrator --crew <id> ...` for each finished crew.
+    worker-auto --crew <id> ...` for each finished crew.
 - [ ] Add pure builders (in `bin/lib/spawn.js` or
   `bin/lib/supervisor-prompts.js`):
-  - `buildOrchestratorRehydrationPrompt({ crews, lanes, pendingApprovals,
+  - `buildWorkerAutoRehydrationPrompt({ crews, lanes, pendingApprovals,
     providerLimits, cwd, root, supervisorActive })` — bounded, contains
     active crew ids, missions, rosters/brief ids, open lanes/checkpoints,
     token-file path, supervisor behavior, paused scopes with reset/next
     times, completion command;
-  - `buildOrchestratorCatchupBrief(...)` for session-resume restarts;
+  - `buildWorkerAutoCatchupBrief(...)` for session-resume restarts;
   - `buildWorkerRehydrationPrompt({ manifest, worker, checkpoints })` for
     fresh fallback when original prompt file is missing (reboot after prune,
     cross-host failover); includes original mission, brief id, reply target,
@@ -401,7 +401,7 @@ business rules beyond executing planned actions.
 - [ ] Ensure prompts do not include secrets or huge transcripts; cap lists
   and reference paths/board reads instead.
 - [ ] Tests:
-  - existing orchestrator prompt assertions remain valid for default mode;
+  - existing worker-auto prompt assertions remain valid for default mode;
   - managed prompt mentions supervisor authority, complete command, and
     provider-pause/do-not-bypass guidance;
   - rehydration prompt includes active crews/lanes and provider pause
@@ -421,7 +421,7 @@ without relying on a previous process's memory.
   - `reconcileOnce(d, supervisorCtx)`:
     1. assert/hold lease; load manifests/runtime/run intents/provider-limit
        pauses; validate/quarantine corrupt state;
-    2. observe live lanes + orchestrator; adopt matching live processes;
+    2. observe live lanes + worker-auto; adopt matching live processes;
        for newly dead unreplied lanes (never live ones), classify the exact
        recorded run log via shared classifier and max-merge provider pause
        updates under per-scope lock before planning;
@@ -437,7 +437,7 @@ without relying on a previous process's memory.
       env allowlist/cwd/branch/worktree/budget;
     - record result/runtime/agent/session updates; on failure record
       error/backoff.
-  - orchestrator action executor:
+  - worker-auto action executor:
     - board singleton lock + lease check;
     - resume via existing respawn path when session id captured and harness
       supports resume; otherwise fresh boot with rehydration prompt;
@@ -450,7 +450,7 @@ without relying on a previous process's memory.
     stale/unrelated pid.
   - run-intent recovery (`uncertain` state, grace window, evidence check);
   - journal append + bounded rotation; audit chain record for state-changing
-    actions (actor `orchestrator`, `data.by = "supervisor"`); never log
+    actions (actor `worker-auto`, `data.by = "supervisor"`); never log
     secrets/env values.
   - lease-loss handling: abort actions immediately, write no runtime
     mutations.
@@ -463,7 +463,7 @@ without relying on a previous process's memory.
   - live matching worker adopted, no duplicate spawn;
   - reply -> completed, no respawn; manual stop -> no respawn; budget ->
     exhausted no respawn;
-  - orchestrator crash -> restart with active crew context; no restart
+  - worker-auto crash -> restart with active crew context; no restart
     after all crews complete; cap -> needs_attention;
   - failed launch -> backoff/error/cap;
   - provider pause refusal defers without consuming attempt; extended pause
@@ -471,7 +471,7 @@ without relying on a previous process's memory.
   - journal/audit contents contain no token/env values or raw provider log
     text.
 
-**Done when:** supervisor can drive worker/orchestrator/pool lifecycle
+**Done when:** supervisor can drive worker/worker-auto/pool lifecycle
 end-to-end from manifests in tests without the CLI daemon loop.
 
 ---
@@ -483,7 +483,7 @@ end-to-end from manifests in tests without the CLI daemon loop.
 - [ ] Add CLI commands to `bin/crewbus.js` dispatch and help/USAGE:
   - `supervisor run [--board] [--interval] [--once] [--env-file] [--json]`
   - `supervisor status [--board] [--json]`
-  - `supervisor complete --from orchestrator --crew <id> [--summary]`
+  - `supervisor complete --from worker-auto --crew <id> [--summary]`
   - `supervisor stop --crew <id> [--keep-running] [--reason]`
   - `supervisor resume --crew <id>`
   - `supervisor adopt --crew <id>`
@@ -502,11 +502,11 @@ end-to-end from manifests in tests without the CLI daemon loop.
     manifest/files.
   - `--json` maybe emits journal/status lines; define deterministic event
     output for tests.
-- [ ] Add `supervise` RBAC action in `bin/lib/identity.js` (orchestrator
+- [ ] Add `supervise` RBAC action in `bin/lib/identity.js` (worker-auto
   only); wire `complete` token/role check and artifact/manifest resolution.
   `stop`/`resume`/`adopt` token-check when `--from` is supplied.
   `clear-limit` is local-operator-only and rejects `--from` remote/
-  orchestrator requests; `resume` resets lane crash/quota counters but does
+  worker-auto requests; `resume` resets lane crash/quota counters but does
   not clear a provider pause; `clear-limit` audits the operator action,
   clears the scope pause/manual block, and resets `quotaFailures`,
   `quotaBlockedUntil`, and `nextAttemptAt` for non-terminal lanes blocked
@@ -520,7 +520,7 @@ end-to-end from manifests in tests without the CLI daemon loop.
   - CLI run `--once` drives worker respawn end-to-end with shims;
   - env-file parsing/override/redaction and invalid line failure;
   - signals release lease; follower takes over after leader SIGKILL;
-  - `complete` requires orchestrator token, marks manifest resolved, stops
+  - `complete` requires worker-auto token, marks manifest resolved, stops
     future respawns; worker token rejected;
   - stop with/without keep-running, resume resets counters and re-arms;
   - adopt flips ad-hoc manifest;
@@ -546,12 +546,12 @@ manually and observe/recover a crew end-to-end.
   reset/manual-block reason, and guidance; no run record/attempt consumed.
   Support local-operator `--ignore-limit-pause` for one requested manual
   lane launch (spawn/respawn/launch, or one pool lane without opening the
-  queue), never accepted from remote web/relay/API or orchestrator-token
+  queue), never accepted from remote web/relay/API or worker-auto-token
   actions. Stamp `quotaScope` in launch specs,
   agent/worker-session snapshots, and run records.
 - [ ] `spawn` (`bin/crewbus.js`):
-  - create `crew` manifest for workers; create `orchestrator` manifest for
-    `--count 0` revive; include policy, mission, orchestrator/worker specs;
+  - create `crew` manifest for workers; create `worker-auto` manifest for
+    `--count 0` revive; include policy, mission, worker-auto/worker specs;
   - pass managed prompt and ids to boot helpers; record run metadata;
   - keep direct boot immediate; supervisor adopts afterwards;
   - handle partial CLI failure (manifest active; supervisor can launch
@@ -563,8 +563,8 @@ manually and observe/recover a crew end-to-end.
   - dry-run remains side-effect free (no manifest writes or gate mutation);
   - respect provider pause gate; remote callers cannot pass bypass;
   - contracts updated only if request/response changes.
-- [ ] `provisionOrchestrator` single-flight lock:
-  - wrap check+standing+boot in shared orchestrator lane lock (for legacy
+- [ ] `provisionWorkerAuto` single-flight lock:
+  - wrap check+standing+boot in shared worker-auto lane lock (for legacy
     and managed paths);
   - avoid duplicate under concurrent spawn/CLI/supervisor tests.
 - [ ] `respawn` (`bin/crewbus.js`):
@@ -575,7 +575,7 @@ manually and observe/recover a crew end-to-end.
   - legacy non-manifest behavior unchanged.
 - [ ] `spawn-kill` / `stop`:
   - mark affected lanes/crews stopped; kill via safe tree helper;
-  - orchestrator target sets desired-stopped override + warning;
+  - worker-auto target sets desired-stopped override + warning;
   - `--all` resolves active manifests stopped so supervisor does not
     resurrect.
 - [ ] Remote paths:
@@ -587,9 +587,9 @@ manually and observe/recover a crew end-to-end.
 - [ ] Tests:
   - CLI spawn dry-run writes no manifest; live spawn writes manifest with
     full specs and managed prompt; supervisor adopts/restarts;
-  - concurrent `spawn` + `supervisor run` never double-boots orchestrator
+  - concurrent `spawn` + `supervisor run` never double-boots worker-auto
     or a worker;
-  - `spawn --count 0` revive manifest recovers orchestrator;
+  - `spawn --count 0` revive manifest recovers worker-auto;
   - web local/relay launch and remote `/api/spawn` manifest behavior;
   - respawn/kill state changes respected by planner;
   - launch gate refuses paused scopes for spawn/respawn/launch/remote with
@@ -651,7 +651,7 @@ legacy no-supervisor behavior is unchanged.
 - [ ] Wire provider-failure classification, pause store, quota transitions,
   and launch gates through every managed/legacy path without duplicating
   rules:
-  - dead lane/orchestrator classification uses the run record's exact log
+  - dead lane/worker-auto classification uses the run record's exact log
     path and launch spec; live lanes are never classified/killed;
   - max-merge pause updates happen before planning/launch decisions, under
     per-scope lock; launch checks under lane lock see existing pauses;
@@ -675,8 +675,8 @@ legacy no-supervisor behavior is unchanged.
     shorter reset ignored, deterministic jitter staggers retries; second
     lane on different scope keeps running; live lane in paused scope not
     killed;
-  - orchestrator quota failure shares pause and resumes after reset without
-    consuming `orchestratorMaxRestarts`; hard quota/auth/config orchestrator
+  - worker-auto quota failure shares pause and resumes after reset without
+    consuming `workerAutoMaxRestarts`; hard quota/auth/config worker-auto
     failures -> `needs_attention`, no restart loop;
   - 402/credits -> scope `manual_block` + lane `needs_attention`; reset
     beyond 7 days -> `reset_too_far` manual block; `clear-limit` + `resume`
@@ -786,7 +786,7 @@ service on each supported OS and `status`/`uninstall` report accurately.
   mismatch treated dead; unrelated live pid never killed.
 - [ ] Startup log summary: supervisor epoch, adopted lanes, planned
   restarts, active provider pauses, needs-attention lanes.
-- [ ] Verify orchestrator boots/resumes after reboot with active crew
+- [ ] Verify worker-auto boots/resumes after reboot with active crew
   rehydration; workers respawn with session resume or fresh fallback
   (original prompt file if present, rebuilt prompt if absent).
 - [ ] Verify completed/stopped/budget-exhausted lanes are not relaunched;
@@ -879,7 +879,7 @@ recovery with no duplicate active lanes or resurrection of terminal lanes.
 
 - [ ] `supervisor status` human output: leader/follower, lease expiry,
   active crews, per-lane phase/pid/attempts/next retry/error plus failure
-  class/quota scope/quota failures/quota block time, orchestrator state,
+  class/quota scope/quota failures/quota block time, worker-auto state,
   active/manual-blocked provider pauses with reset or reason, corrupt-
   manifest/pause warnings.
 - [ ] `supervisor limits`: human/JSON read-only scope list, last sanitized
@@ -928,7 +928,7 @@ doctor/web/CLI reflect supervisor state without leaking secrets.
 - [ ] Verify token/RBAC for `supervisor complete`, `stop`, `resume`,
   `adopt`; worker role cannot resolve crews; local operator trust path
   documented; `clear-limit` and `--ignore-limit-pause` are local-operator
-  only and rejected for remote/orchestrator-token requests.
+  only and rejected for remote/worker-auto-token requests.
 - [ ] Review provider-failure/pause security: `provider-limits.json` and
   status/audit contain no secrets/raw transcripts/unbounded messages; scope
   labels validate and lock filenames hash (no path traversal); classifier
@@ -949,7 +949,7 @@ doctor/web/CLI reflect supervisor state without leaking secrets.
 **Depends:** R2.3, R3.1, R3.2, R3.3
 
 - [ ] Update docs:
-  - `docs/ORCHESTRATOR.md`: link spec/tasks; runtime supervision model.
+  - `docs/WORKER_AUTO.md`: link spec/tasks; runtime supervision model.
   - `docs/ARCHITECTURE.md`: supervisor control plane, manifests, OS service.
   - `docs/DELIVERY.md`: replace "supervision is foreground/manual"
     language with supervisor behavior and fallback without service;
@@ -1053,9 +1053,9 @@ Run only after R2.3/R2.4 and automated tests pass.
 - [ ] For pre-login boot: enable linger (`loginctl enable-linger "$USER"`),
   reboot, log in or wait for boot; verify `systemctl --user status` and
   `crewbus supervisor status` show leader.
-- [ ] Spawn a crew with a sleeping/fake harness; kill worker and orchestrator;
+- [ ] Spawn a crew with a sleeping/fake harness; kill worker and worker-auto;
   verify automatic recovery.
-- [ ] Reboot; verify orchestrator + unfinished worker lanes relaunched,
+- [ ] Reboot; verify worker-auto + unfinished worker lanes relaunched,
   completed/stopped lanes untouched.
 
 ### macOS
@@ -1082,7 +1082,7 @@ Run only after R2.3/R2.4 and automated tests pass.
   `quota_blocked`, no respawn occurs before reset, shared scope appears in
   `supervisor limits`/`status`/`doctor`, and no crash respawn counter
   changed.
-- [ ] Run a second lane/orchestrator sharing the scope and confirm the pause
+- [ ] Run a second lane/worker-auto sharing the scope and confirm the pause
   is shared and live lanes are not killed; confirm a different scope
   continues.
 - [ ] Reboot during the pause and verify the lane does not launch early;
@@ -1094,7 +1094,7 @@ Run only after R2.3/R2.4 and automated tests pass.
   clear-limit --scope <key>` + `supervisor resume --crew <id>`.
 - [ ] Confirm `provider-limits.json`/status outputs contain no raw logs or
   credentials and that a local `--ignore-limit-pause` launch is refused
-  from a remote/orchestrator action.
+  from a remote/worker-auto action.
 
 ---
 

@@ -37,10 +37,10 @@ const run = (args, extraEnv) => {
   const merged = { ...env, ...(extraEnv || {}) };
   const fi = args.indexOf("--from");
   const who = fi !== -1 && args[fi + 1] && !String(args[fi + 1]).startsWith("--") ? String(args[fi + 1]).toLowerCase() : null;
-  if (who === "orchestrator" && !TOK["orchestrator"]) {
+  if (who === "worker-auto" && !TOK["worker-auto"]) {
     try {
-      const ltp = path.join(board, "logs", "orchestrator.token");
-      if (fs.existsSync(ltp)) TOK["orchestrator"] = fs.readFileSync(ltp, "utf8").trim();
+      const ltp = path.join(board, "logs", "worker-auto.token");
+      if (fs.existsSync(ltp)) TOK["worker-auto"] = fs.readFileSync(ltp, "utf8").trim();
     } catch {}
   }
   if (who && TOK[who] && !merged.CREWBUS_TOKEN) merged.CREWBUS_TOKEN = TOK[who];
@@ -256,7 +256,7 @@ const replyId = (spawned.match(/reply (\S+)/) || [])[1];
 check("spawn brief waits with reply id", JSON.parse(run(["inbox", "--from", "gw1", "--json"])).some((m) => m.id === replyId));
 const gwDoc = JSON.parse(run(["agents", "--json"])).find((a) => a.name === "gw1");
 check("spawn pid recorded on agent", gwDoc && typeof gwDoc.spawnedPid === "number");
-run(["spawn-kill", "--from", "orchestrator", "--to", "gw1"]);
+run(["spawn-kill", "--from", "worker-auto", "--to", "gw1"]);
 let spawnAll = false;
 try {
   run(["spawn", "--to", "@all", "--body", "x"]);
@@ -351,29 +351,29 @@ const liveReasonSpawn = run(["spawn", "--harness", "opencode", "--to", "rr1,rr2"
 const rr1Doc = JSON.parse(fs.readFileSync(path.join(board, "worker-sessions", "rr1.json"), "utf8"));
 const rr2Doc = JSON.parse(fs.readFileSync(path.join(board, "worker-sessions", "rr2.json"), "utf8"));
 check("spawn live persists reasoning per worker", liveReasonSpawn.includes("spawned rr1 pid") && rr1Doc.model === "m1" && rr1Doc.reasoning === "low" && rr2Doc.model === "m2" && rr2Doc.reasoning === "high");
-run(["spawn-kill", "--from", "orchestrator", "--to", "rr1,rr2"]);
-// Fresh board: the shared smoke board already has a standing orchestrator,
+run(["spawn-kill", "--from", "worker-auto", "--to", "rr1,rr2"]);
+// Fresh board: the shared smoke board already has a standing workerAuto,
 // so the coordinator preview would be the "reused" branch.
 const coordBoard = fs.mkdtempSync(path.join(os.tmpdir(), "cb-coord-model-"));
-const dryCoordModel = run(["spawn", "--board", coordBoard, "--harness", "claude", "--to", "ow1", "--model", "m1", "--orchestrator-model", "kimi-k3", "--body", "x", "--dry-run"]);
-check("spawn --orchestrator-model appears in preview", dryCoordModel.includes("model kimi-k3"));
-const dryCoordReason = run(["spawn", "--board", coordBoard, "--harness", "claude", "--to", "ow1", "--reasoning", "low", "--orchestrator-reasoning", "xhigh", "--body", "x", "--dry-run"]);
-check("spawn --orchestrator-reasoning overrides preview", dryCoordReason.includes("reasoning xhigh") && !dryCoordReason.includes("reasoning low"));
+const dryCoordModel = run(["spawn", "--board", coordBoard, "--harness", "claude", "--to", "ow1", "--model", "m1", "--worker-auto-model", "kimi-k3", "--body", "x", "--dry-run"]);
+check("spawn --worker-auto-model appears in preview", dryCoordModel.includes("model kimi-k3"));
+const dryCoordReason = run(["spawn", "--board", coordBoard, "--harness", "claude", "--to", "ow1", "--reasoning", "low", "--worker-auto-reasoning", "xhigh", "--body", "x", "--dry-run"]);
+check("spawn --worker-auto-reasoning overrides preview", dryCoordReason.includes("reasoning xhigh") && !dryCoordReason.includes("reasoning low"));
 fs.rmSync(coordBoard, { recursive: true, force: true });
 let spawnBadCoordModel = false;
 try {
-  run(["spawn", "--to", "ow2", "--orchestrator-model", "a,b", "--body", "x", "--dry-run"]);
+  run(["spawn", "--to", "ow2", "--worker-auto-model", "a,b", "--body", "x", "--dry-run"]);
 } catch {
   spawnBadCoordModel = true;
 }
-check("spawn --orchestrator-model rejects a comma list", spawnBadCoordModel);
+check("spawn --worker-auto-model rejects a comma list", spawnBadCoordModel);
 let spawnBadCoordReason = false;
 try {
-  run(["spawn", "--to", "ow2", "--orchestrator-reasoning", "low,high", "--body", "x", "--dry-run"]);
+  run(["spawn", "--to", "ow2", "--worker-auto-reasoning", "low,high", "--body", "x", "--dry-run"]);
 } catch {
   spawnBadCoordReason = true;
 }
-check("spawn --orchestrator-reasoning rejects a comma list", spawnBadCoordReason);
+check("spawn --worker-auto-reasoning rejects a comma list", spawnBadCoordReason);
 check("spawn claude+auto maps to skip-permissions", run(["spawn", "--harness", "claude", "--to", "cw1", "--body", "x", "--dry-run", "--auto", "--i-understand-danger"]).includes("--dangerously-skip-permissions"));
 check("spawn codex+auto maps to danger-full-access", run(["spawn", "--harness", "codex", "--to", "cw1", "--body", "x", "--dry-run", "--auto", "--i-understand-danger"]).includes("danger-full-access"));
 check("spawn grok+auto maps to always-approve", run(["spawn", "--harness", "grok", "--to", "cw1", "--body", "x", "--dry-run", "--auto", "--i-understand-danger"]).includes("--always-approve"));
@@ -395,9 +395,9 @@ check("spawn --max-turns scoped to claude/grok", spawnScope2);
 const stSpawn = run(["spawn", "--harness", "opencode", "--to", "st1", "--body", "work please"]);
 const stReply = (stSpawn.match(/reply (\S+)/) || [])[1];
 check("spawn-status running while alive", run(["spawn-status", "--to", "st1"]).includes("st1: running"));
-run(["send", "--from", "st1", "--to", "orchestrator", "--reply", stReply, "--body", "did the thing"]);
+run(["send", "--from", "st1", "--to", "worker-auto", "--reply", stReply, "--body", "did the thing"]);
 const stDone = run(["spawn-status", "--to", "st1"]);
-const stReplyMsg = JSON.parse(run(["inbox", "--from", "orchestrator", "--json"])).find((m) => m.replyTo === stReply).id;
+const stReplyMsg = JSON.parse(run(["inbox", "--from", "worker-auto", "--json"])).find((m) => m.replyTo === stReply).id;
 check("spawn-status done after reply", stDone.includes("done (reply waiting)") && stDone.includes(stReplyMsg));
 const stJson = JSON.parse(run(["spawn-status", "--to", "st1", "--json"]));
 check("spawn-status --json structured", Array.isArray(stJson) && stJson[0].name === "st1" && stJson[0].reply && stJson[0].reply.id.length > 0 && stJson[0].acked === false);
@@ -412,10 +412,10 @@ try {
 // spawn-kill: the kill switch (closing the terminal does NOT stop detached workers)
 run(["spawn", "--harness", "opencode", "--to", "kk1", "--body", "x"]);
 run(["register", "--from", "kk1"]);
-check("spawn-kill terminates worker", (() => { const o = run(["spawn-kill", "--from", "orchestrator", "--to", "kk1"]); return o.includes("killed pid") || o.includes("already exited"); })());
+check("spawn-kill terminates worker", (() => { const o = run(["spawn-kill", "--from", "worker-auto", "--to", "kk1"]); return o.includes("killed pid") || o.includes("already exited"); })());
 check("spawn-kill status shows exited", run(["spawn-status", "--to", "kk1"]).includes("exited"));
-check("spawn-kill idempotent", run(["spawn-kill", "--from", "orchestrator", "--to", "kk1"]).includes("already exited"));
-check("spawn-kill unknown name", run(["spawn-kill", "--from", "orchestrator", "--to", "ghost-kk"]).includes("no pid recorded"));
+check("spawn-kill idempotent", run(["spawn-kill", "--from", "worker-auto", "--to", "kk1"]).includes("already exited"));
+check("spawn-kill unknown name", run(["spawn-kill", "--from", "worker-auto", "--to", "ghost-kk"]).includes("no pid recorded"));
 // spawn --count: elastic crews (auto-named, mergeable, collision-guarded)
 const dryCount = run(["spawn", "--to", "solo", "--count", "2", "--body", "x", "--dry-run"]);
 check("spawn --count auto-names", dryCount.includes("would spawn solo") && dryCount.includes("would spawn worker-1") && dryCount.includes("would spawn worker-2"));
@@ -427,7 +427,7 @@ try {
   leadFlagRefused = true;
 }
 check("spawn --lead flag refused", leadFlagRefused);
-check("spawn --count 0 revive previews orchestrator-only", run(["spawn", "--count", "0", "--body", "x", "--dry-run"]).includes("orchestrator-revive:"));
+check("spawn --count 0 revive previews worker-auto-only", run(["spawn", "--count", "0", "--body", "x", "--dry-run"]).includes("worker-auto-revive:"));
 let countBig = false;
 try {
   run(["spawn", "--count", "21", "--body", "x", "--dry-run"]);
@@ -453,11 +453,11 @@ try {
   countClash = String((e.stdout || "") + (e.stderr || "")).includes("live worker");
 }
 check("spawn live name refused", countClash);
-run(["spawn-kill", "--from", "orchestrator", "--to", "clash-live"]);
+run(["spawn-kill", "--from", "worker-auto", "--to", "clash-live"]);
 // end-to-end: real --count boot + kill
 const cntSpawn = run(["spawn", "--harness", "opencode", "--count", "1", "--prefix", "e2e", "--body", "x"]);
 check("spawn --count boots", cntSpawn.includes("spawned e2e-1 pid "));
-check("spawn --count kill", (() => { const o = run(["spawn-kill", "--from", "orchestrator", "--to", "e2e-1"]); return o.includes("killed pid") || o.includes("already exited"); })());
+check("spawn --count kill", (() => { const o = run(["spawn-kill", "--from", "worker-auto", "--to", "e2e-1"]); return o.includes("killed pid") || o.includes("already exited"); })());
 let killNoToken = false;
 try {
   execFileSync("node", [CLI, "spawn-kill", "--from", "alice", "--to", "kk1"], { env: { ...env, CREWBUS_TOKEN: "" }, stdio: "pipe" });
@@ -577,16 +577,16 @@ try {
 check("ack --verify failure does NOT ack, exit 1", vfail && !fs.existsSync(path.join(board, "acked", "alice", `${vreply2}.json`)));
 let unrec = false;
 try {
-  run(["result", "record", "--group", "race-team", "--msg", vreply2, "--artifact", "out/rv2.json", "--from", "orchestrator"]);
+  run(["result", "record", "--group", "race-team", "--msg", vreply2, "--artifact", "out/rv2.json", "--from", "worker-auto"]);
 } catch {
   unrec = true;
 }
 check("result record rejects unverified", unrec);
-check("result record verified", run(["result", "record", "--group", "race-team", "--msg", vreply, "--artifact", "out/rv1.json", "--from", "orchestrator"]).includes("recorded result for race-team"));
-check("result record --force warns but records", run(["result", "record", "--group", "race-team", "--msg", vreply2, "--artifact", "out/rv2.json", "--from", "orchestrator", "--force"]).includes("recorded result for race-team"));
-check("result record verified again (race winner)", run(["result", "record", "--group", "race-team", "--msg", vreply, "--artifact", "out/r1.json", "--from", "orchestrator"]).includes("recorded result for race-team"));
+check("result record verified", run(["result", "record", "--group", "race-team", "--msg", vreply, "--artifact", "out/rv1.json", "--from", "worker-auto"]).includes("recorded result for race-team"));
+check("result record --force warns but records", run(["result", "record", "--group", "race-team", "--msg", vreply2, "--artifact", "out/rv2.json", "--from", "worker-auto", "--force"]).includes("recorded result for race-team"));
+check("result record verified again (race winner)", run(["result", "record", "--group", "race-team", "--msg", vreply, "--artifact", "out/r1.json", "--from", "worker-auto"]).includes("recorded result for race-team"));
 const rshow = JSON.parse(run(["result", "show", "--group", "race-team", "--json"]));
-check("result show structured", rshow.group === "race-team" && rshow.msgId === vreply && rshow.by === "orchestrator");
+check("result show structured", rshow.group === "race-team" && rshow.msgId === vreply && rshow.by === "worker-auto");
 check("result list", run(["result", "list"]).includes("race-team"));
 const vstatus = JSON.parse(run(["group", "status", "race-team", "--json"]));
 check("group status telemetry shape", vstatus.messages >= 4 && vstatus.verifiedCount >= 1 && vstatus.tokensEst > 0 && typeof vstatus.wallClockMs === "number" && Array.isArray(vstatus.running));
@@ -597,10 +597,10 @@ const vgather = JSON.parse(run(["gather", "--batch", vbatch, "--json"]));
 check("gather shows contributing groups + telemetry", (vgather.contributingGroups || []).includes("race-team") && vgather.telemetry && vgather.telemetry.messages >= 4);
 check("gather text telemetry footer", run(["gather", "--batch", vbatch]).includes("contributing groups:"));
 check("race start finds winner", run(["race", "start", "--group", "race-team", "--batch", vbatch]).includes(vreply));
-const vclose = run(["race", "close", "--group", "race-team", "--from", "orchestrator", "--kill"]);
+const vclose = run(["race", "close", "--group", "race-team", "--from", "worker-auto", "--kill"]);
 check("race close notifies members", vclose.includes("notified 2 member(s)") && vclose.includes("kill:"));
 run(["register", "--from", "rv2"]);
-check("race close broadcast lands", run(["inbox", "--from", "rv2"]).includes("race closed by orchestrator"));
+check("race close broadcast lands", run(["inbox", "--from", "rv2"]).includes("race closed by worker-auto"));
 check("group delete race", run(["group", "delete", "race-team"]).includes("deleted group race-team"));
 
 // 7c. read commands never plant boards + always echo the board
@@ -802,10 +802,10 @@ if (webPort > 0) {
   check("console page has fleet/channels/results/triage/audit", ["fleet", "channels", "results", "triage", "audit"].every((id) => page3.body.includes('id="' + id + '"')));
   const fleet = JSON.parse((await webGet(webPort, "/api/fleet")).body);
   check("console /api/fleet shape", Array.isArray(fleet.relays));
-  const webOrchTok = fs.readFileSync(path.join(board, "logs", "orchestrator.token"), "utf8").trim();
-  TOK.orchestrator = webOrchTok;
+  const webOrchTok = fs.readFileSync(path.join(board, "logs", "worker-auto.token"), "utf8").trim();
+  TOK.workerAuto = webOrchTok;
   run(["channel", "create", "web-chan"]);
-  run(["channel", "post", "web-chan", "--from", "orchestrator", "--subject", "s1", "--body", "hello chan"]);
+  run(["channel", "post", "web-chan", "--from", "worker-auto", "--subject", "s1", "--body", "hello chan"]);
   const chans = JSON.parse((await webGet(webPort, "/api/channels")).body);
   const wc = (chans.channels || []).find((c) => c.name === "web-chan");
   check("console /api/channels lists posts", !!wc && wc.posts >= 1 && wc.latest.some((p) => p.head.includes("hello chan")));
@@ -853,12 +853,12 @@ if (webPort > 0) {
   check("web kill rejects bad token", badKill.status === 403);
   const plainKill = await killPost("from=alice", "text/plain");
   check("web kill needs JSON content-type", plainKill.status === 415);
-  const ghostKill = await killPost({ from: "orchestrator", token: TOK.orchestrator, to: ["ghost-web"] });
+  const ghostKill = await killPost({ from: "worker-auto", token: TOK.workerAuto, to: ["ghost-web"] });
   check("web kill runs (unknown worker)", ghostKill.status === 200 && JSON.parse(ghostKill.body).results[0].result === "no-pid");
   // end-to-end: spawn a real sleeper, kill it from the web
   run(["spawn", "--harness", "opencode", "--to", "kw1", "--body", "x"]);
   run(["register", "--from", "kw1"]);
-  const webKill = await killPost({ from: "orchestrator", token: TOK.orchestrator, to: ["kw1"] });
+  const webKill = await killPost({ from: "worker-auto", token: TOK.workerAuto, to: ["kw1"] });
   const webRes = JSON.parse(webKill.body).results[0];
   check("web kill terminates worker", webKill.status === 200 && (webRes.result === "killed" || webRes.result === "already-exited"));
   check("web-killed worker shows exited", run(["spawn-status", "--to", "kw1"]).includes("exited"));
@@ -886,7 +886,7 @@ const cliA = (a) => cliX(envA, a);
 const cliB = (a) => cliX(envB, a);
 cliA(["init", "--harness", "opencode"]);
 cliB(["init", "--harness", "opencode"]);
-const orchATok = cliA(["orchestrator", "init"]).match(/token (abt-[0-9a-f]+)/)[1];
+const orchATok = cliA(["worker-auto", "init"]).match(/token (abt-[0-9a-f]+)/)[1];
 cliA(["register", "--from", "anna"]);
 cliA(["send", "--from", "anna", "--to", "zoe", "--body", "hello from A"]);
 const serveProc = spawn("node", [CLI, "serve", "--port", "0", "--allow-remote-spawn", "--allow-cmd", "^node"], { env: envA });
@@ -1007,27 +1007,27 @@ const postJson = (p, payload, contentType) =>
     });
   });
 const annaTok = TOKAB[`${boardA}\nanna`];
-const rPlain = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem1"], body: "x" }, "text/plain");
+const rPlain = await postJson("/api/spawn", { from: "worker-auto", token: orchATok, to: ["rem1"], body: "x" }, "text/plain");
 check("remote spawn needs JSON content-type", rPlain.status === 415);
-const rNoGroup = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to_group: "nope", body: "x", harness: "opencode" });
+const rNoGroup = await postJson("/api/spawn", { from: "worker-auto", token: orchATok, to_group: "nope", body: "x", harness: "opencode" });
 check("remote spawn unknown group refused", rNoGroup.status === 400);
-const rSpawn = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem1"], body: "remote brief", harness: "opencode" });
+const rSpawn = await postJson("/api/spawn", { from: "worker-auto", token: orchATok, to: ["rem1"], body: "remote brief", harness: "opencode" });
 const rBody = JSON.parse(rSpawn.body);
 check("remote spawn boots on relay", rSpawn.status === 200 && rBody.results[0].pid > 0 && !rBody.results[0].error && rBody.results[0].reasoning === undefined);
 check("remote brief on relay board", fs.existsSync(path.join(boardA, "dm", "rem1")));
-const rKill = await postJson("/api/kill", { from: "orchestrator", token: orchATok, to: ["rem1"] });
+const rKill = await postJson("/api/kill", { from: "worker-auto", token: orchATok, to: ["rem1"] });
 check("remote kill via web api", rKill.status === 200 && ["killed", "already-exited"].includes(JSON.parse(rKill.body).results[0].result));
-const rReason = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem2", "rem3"], body: "remote reasoning brief", harness: "opencode", model: "m1,m2", reasoning: "low,high" });
+const rReason = await postJson("/api/spawn", { from: "worker-auto", token: orchATok, to: ["rem2", "rem3"], body: "remote reasoning brief", harness: "opencode", model: "m1,m2", reasoning: "low,high" });
 const rReasonBody = JSON.parse(rReason.body);
 check("remote spawn carries reasoning per worker", rReason.status === 200 && rReasonBody.results.length === 2 && rReasonBody.results[0].reasoning === "low" && rReasonBody.results[1].reasoning === "high" && rReasonBody.results.every((r) => r.pid > 0 && !r.error));
 const rem2Doc = JSON.parse(fs.readFileSync(path.join(boardA, "worker-sessions", "rem2.json"), "utf8"));
 const rem3Doc = JSON.parse(fs.readFileSync(path.join(boardA, "worker-sessions", "rem3.json"), "utf8"));
 check("remote spawn persists reasoning in worker sessions", rem2Doc.model === "m1" && rem2Doc.reasoning === "low" && rem3Doc.model === "m2" && rem3Doc.reasoning === "high");
-const rReasonBad = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem4"], body: "x", reasoning: "," });
+const rReasonBad = await postJson("/api/spawn", { from: "worker-auto", token: orchATok, to: ["rem4"], body: "x", reasoning: "," });
 check("remote spawn invalid empty reasoning 400", rReasonBad.status === 400 && rReasonBad.body.includes("invalid reasoning"));
-const rReasonCursor = await postJson("/api/spawn", { from: "orchestrator", token: orchATok, to: ["rem4"], body: "x", harness: "cursor", reasoning: "high" });
+const rReasonCursor = await postJson("/api/spawn", { from: "worker-auto", token: orchATok, to: ["rem4"], body: "x", harness: "cursor", reasoning: "high" });
 check("remote spawn cursor reasoning without model 400", rReasonCursor.status === 400 && rReasonCursor.body.includes("cursor reasoning requires a model"));
-const rKillReason = await postJson("/api/kill", { from: "orchestrator", token: orchATok, to: ["rem2", "rem3"] });
+const rKillReason = await postJson("/api/kill", { from: "worker-auto", token: orchATok, to: ["rem2", "rem3"] });
 check("remote kill reasoning workers", rKillReason.status === 200);
 // ---- BEGIN pairing: one-time tokens -> per-device credentials ----
 {
@@ -1040,9 +1040,9 @@ check("remote kill reasoning workers", rKillReason.status === 200);
   const pRunA = (a, extra) => execFileSync("node", [CLI, ...a], { env: { ...pEnvA, ...(extra || {}) } }).toString();
   execFileSync("node", [CLI, "init", "--harness", "opencode"], { env: pEnvA });
   execFileSync("node", [CLI, "init", "--harness", "opencode"], { env: pEnvB });
-  const pAdminTok = pRunA(["orchestrator", "init"]).match(/token (abt-[0-9a-f]+)/)[1];
+  const pAdminTok = pRunA(["worker-auto", "init"]).match(/token (abt-[0-9a-f]+)/)[1];
   const pAdminEnv = { ...pEnvA, CREWBUS_TOKEN: pAdminTok };
-  execFileSync("node", [CLI, "send", "--from", "orchestrator", "--to", "zed", "--body", "pair probe"], { env: pAdminEnv });
+  execFileSync("node", [CLI, "send", "--from", "worker-auto", "--to", "zed", "--body", "pair probe"], { env: pAdminEnv });
   const pSrv = spawn("node", [CLI, "serve", "--port", "0", "--secret", "pair-secret"], { env: pEnvA });
   let pOut = "";
   let pUrl = "";
@@ -1053,14 +1053,14 @@ check("remote kill reasoning workers", rKillReason.status === 200);
     if (m) pUrl = m[0];
   }
   check("pairing relay comes up", pUrl.startsWith("http://127.0.0.1:"));
-  const pTok = execFileSync("node", [CLI, "relay", "pair", "--from", "orchestrator", "--label", "testdev", "--ttl", "60m"], { env: pAdminEnv }).toString().match(/(abp-[0-9a-f]+)/)[1];
+  const pTok = execFileSync("node", [CLI, "relay", "pair", "--from", "worker-auto", "--label", "testdev", "--ttl", "60m"], { env: pAdminEnv }).toString().match(/(abp-[0-9a-f]+)/)[1];
   check("pairing token minted single-use", !!pTok && fs.existsSync(path.join(pA, "pairing")));
   const pEx = execFileSync("node", [CLI, "sync", "--with", pUrl, "--secret", "pair-secret", "--once", "--pair-token", pTok, "--pair-label", "testdev"], { env: pEnvB }).toString();
   const pDev = (pEx.match(/(abd-[0-9a-f-]+)/) || [])[1];
   check("pairing exchange mints device credential", !!pDev && pEx.includes("paired as device"));
   const pDevOnly = execFileSync("node", [CLI, "sync", "--with", pUrl, "--device", pDev, "--once"], { env: pEnvB }).toString();
   check("device credential syncs without shared secret", pDevOnly.includes("synced with") && !pDevOnly.includes("HTTP 403"));
-  execFileSync("node", [CLI, "send", "--from", "orchestrator", "--to", "zed2", "--body", "post-pair wave"], { env: pAdminEnv });
+  execFileSync("node", [CLI, "send", "--from", "worker-auto", "--to", "zed2", "--body", "post-pair wave"], { env: pAdminEnv });
   const pDevPull = execFileSync("node", [CLI, "sync", "--with", pUrl, "--device", pDev, "--once"], { env: pEnvB }).toString();
   check("device credential pulls new mail", /pulled [1-9]/.test(pDevPull) && fs.existsSync(path.join(pB, "dm", "zed2")));
   let pReuse = false;
@@ -1070,7 +1070,7 @@ check("remote kill reasoning workers", rKillReason.status === 200);
     pReuse = String((e.stdout || "") + (e.stderr || "")).includes("already used");
   }
   check("pairing token single-use enforced", pReuse);
-  const pExpTok = execFileSync("node", [CLI, "relay", "pair", "--from", "orchestrator", "--label", "short", "--ttl", "1s"], { env: pAdminEnv }).toString().match(/(abp-[0-9a-f]+)/)[1];
+  const pExpTok = execFileSync("node", [CLI, "relay", "pair", "--from", "worker-auto", "--label", "short", "--ttl", "1s"], { env: pAdminEnv }).toString().match(/(abp-[0-9a-f]+)/)[1];
   await new Promise((r) => setTimeout(r, 1200));
   let pExp = false;
   try {
@@ -1080,8 +1080,8 @@ check("remote kill reasoning workers", rKillReason.status === 200);
   }
   check("pairing token TTL enforced", pExp);
   const pDevId = pDev.match(/abd-([0-9a-f]+)-/)[1];
-  check("relay devices lists the device", execFileSync("node", [CLI, "relay", "devices", "--from", "orchestrator"], { env: pAdminEnv }).toString().includes(pDevId));
-  execFileSync("node", [CLI, "relay", "revoke-device", pDevId, "--from", "orchestrator"], { env: pAdminEnv });
+  check("relay devices lists the device", execFileSync("node", [CLI, "relay", "devices", "--from", "worker-auto"], { env: pAdminEnv }).toString().includes(pDevId));
+  execFileSync("node", [CLI, "relay", "revoke-device", pDevId, "--from", "worker-auto"], { env: pAdminEnv });
   let pRevoked = false;
   try {
     execFileSync("node", [CLI, "sync", "--with", pUrl, "--device", pDev, "--once"], { env: pEnvB, stdio: "pipe" });
@@ -1117,14 +1117,14 @@ check("remote kill reasoning workers", rKillReason.status === 200);
   const cEnvA = { ...process.env, CREWBUS_DIR: cA };
   execFileSync("node", [CLI, "init", "--harness", "opencode"], { env: cEnvA });
   execFileSync("node", [CLI, "init", "--harness", "opencode"], { env: { ...process.env, CREWBUS_DIR: cB } });
-  const crewTok = execFileSync("node", [CLI, "orchestrator", "init"], { env: cEnvA }).toString().match(/token (abt-[0-9a-f]+)/)[1];
+  const crewTok = execFileSync("node", [CLI, "worker-auto", "init"], { env: cEnvA }).toString().match(/token (abt-[0-9a-f]+)/)[1];
   const crewEnv = { ...cEnvA, CREWBUS_TOKEN: crewTok };
   const rA = await crewServe(cA, 3);
   const rB = await crewServe(cB, 1);
   check("crew survey shows weights", execFileSync("node", [CLI, "crew", "survey", "--relays", `${rA.url},${rB.url}`, "--secret", "crewsecret"], { env: cEnvA }).toString().includes("weight=3") );
-  const crewDry = execFileSync("node", [CLI, "crew", "dispatch", "--from", "orchestrator", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--body", "crew brief", "--secret", "crewsecret", "--dry-run"], { env: crewEnv }).toString();
+  const crewDry = execFileSync("node", [CLI, "crew", "dispatch", "--from", "worker-auto", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--body", "crew brief", "--secret", "crewsecret", "--dry-run"], { env: crewEnv }).toString();
   check("crew dispatch dry-run splits 3:1", crewDry.includes("would dispatch 3") && crewDry.includes("would dispatch 1"));
-  const crewLive = execFileSync("node", [CLI, "crew", "dispatch", "--from", "orchestrator", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--model", "m1,m2", "--reasoning", "low,high", "--body", "crew brief", "--secret", "crewsecret"], { env: crewEnv }).toString();
+  const crewLive = execFileSync("node", [CLI, "crew", "dispatch", "--from", "worker-auto", "--relays", `${rA.url},${rB.url}`, "--weights", "3,1", "--count", "4", "--prefix", "cw", "--harness", "opencode", "--model", "m1,m2", "--reasoning", "low,high", "--body", "crew brief", "--secret", "crewsecret"], { env: crewEnv }).toString();
   check("crew dispatch boots 3+1 across relays", crewLive.includes("dispatched 3/3") && crewLive.includes("dispatched 1/1"));
   check("crew placement lands per share", ["cw-1", "cw-2", "cw-3"].every((w) => fs.existsSync(path.join(cA, "dm", w))) && fs.existsSync(path.join(cB, "dm", "cw-4")));
   const cwReasons = [["cw-1", cA, "low"], ["cw-2", cA, "high"], ["cw-3", cA, "low"], ["cw-4", cB, "low"]].map(([w, b, r]) => {
@@ -1186,9 +1186,9 @@ const secRun = (a, extra) => {
   return out;
 };
 secRun(["init", "--harness", "opencode"]);
-const secOrchOut = secRun(["orchestrator", "init"]);
+const secOrchOut = secRun(["worker-auto", "init"]);
 const secOrchTok = (secOrchOut.match(/token (abt-[0-9a-f]+)/) || [])[1];
-if (secOrchTok) secTok.orchestrator = secOrchTok;
+if (secOrchTok) secTok.workerAuto = secOrchTok;
 secRun(["register", "--from", "sec1"]);
 const secDoc = JSON.parse(fs.readFileSync(path.join(secBoard, "agents", "sec1.json"), "utf8"));
 check("tokens stored hashed, never plaintext", !secDoc.token && typeof secDoc.tokenHash === "string" && typeof secDoc.salt === "string");
@@ -1251,7 +1251,7 @@ secRun(["send", "--from", "sec1", "--to", "sec2", "--body", "after rotate"]);
   // offboarding: tokens die, sends refused, inbox files preserved
   idRun(["register", "--from", "leav1"]);
   idRun(["send", "--from", "sec1", "--to", "leav1", "--body", "bye"]);
-  idRun(["register", "--offboard", "leav1", "--from", "orchestrator"]);
+  idRun(["register", "--offboard", "leav1", "--from", "worker-auto"]);
   const leavDoc = JSON.parse(fs.readFileSync(path.join(secBoard, "agents", "leav1.json"), "utf8"));
   let leavDead = false;
   try {
@@ -1401,35 +1401,35 @@ fs.rmSync(secBoard, { recursive: true, force: true });
     check(label, bad);
   };
   rbRun(["init", "--board", rbBoard]);
-  const rbOrchOut = rbRun(["orchestrator", "init"]);
+  const rbOrchOut = rbRun(["worker-auto", "init"]);
   const rbOrchTok = (rbOrchOut.match(/token (abt-[0-9a-f]+)/) || [])[1];
-  if (rbOrchTok) rbTok["orchestrator"] = rbOrchTok;
+  if (rbOrchTok) rbTok["worker-auto"] = rbOrchTok;
   rbRun(["register", "--from", "work1"]);
   rbRun(["register", "--from", "work2"]);
   rbRun(["register", "--from", "work3"]);
   const rbRoles = JSON.parse(rbRun(["agents", "--json"]));
   const roleOf = (n) => (rbRoles.find((a) => a.name === n) || {}).role;
-  check("orchestrator role", roleOf("orchestrator") === "orchestrator");
+  check("worker-auto role", roleOf("worker-auto") === "worker-auto");
   check("self-registrations are workers", roleOf("work1") === "worker" && roleOf("work2") === "worker");
   // worker refused control-plane actions
   rbMustFail("worker refused spawn-kill", ["spawn-kill", "--from", "work1", "--to", "nobody"]);
   rbMustFail("worker refused prune", ["prune", "--from", "work1", "--older-than", "7d", "--dry-run"]);
-  rbMustFail("worker refused role-grant", ["register", "--from", "work1", "--for", "work1", "--role", "orchestrator"]);
-  rbRun(["send", "--from", "orchestrator", "--to", "work1", "--body", "rb hello"]);
+  rbMustFail("worker refused role-grant", ["register", "--from", "work1", "--for", "work1", "--role", "worker-auto"]);
+  rbRun(["send", "--from", "worker-auto", "--to", "work1", "--body", "rb hello"]);
   check("worker can read inbox", rbRun(["inbox", "--from", "work1"]).includes("rb hello"));
   check("worker can send", rbRun(["send", "--from", "work1", "--to", "work2", "--body", "peer hello"]).includes("sent "));
   rbMustFail("worker cannot post to a board channel", ["channel", "post", "board-chan", "--from", "work1", "--body", "nope"]);
   // restricted-group refusal + member-ok
   rbRun(["group", "create", "elite", "--add", "work1,work2"]);
-  rbRun(["group", "restrict", "elite", "--from", "orchestrator"]);
+  rbRun(["group", "restrict", "elite", "--from", "worker-auto"]);
   rbMustFail("restricted group refuses outsider", ["send", "--from", "work3", "--to-group", "elite", "--to", "work1", "--body", "gate"]);
   check("restricted group member-ok", rbRun(["send", "--from", "work1", "--to-group", "elite", "--to", "work2", "--body", "member mail"]).includes("sent "));
-  check("restricted group orchestrator-ok", rbRun(["send", "--from", "orchestrator", "--to-group", "elite", "--to", "work1", "--body", "orchestrator mail"]).includes("sent "));
-  // frozen board refuses newcomers, orchestrator grant still works
-  rbRun(["acl", "set", "--from", "orchestrator", "--freeze"]);
+  check("restricted group worker-auto-ok", rbRun(["send", "--from", "worker-auto", "--to-group", "elite", "--to", "work1", "--body", "worker-auto mail"]).includes("sent "));
+  // frozen board refuses newcomers, worker-auto grant still works
+  rbRun(["acl", "set", "--from", "worker-auto", "--freeze"]);
   rbMustFail("frozen board refuses new registration", ["register", "--from", "newbie"]);
-  check("frozen board orchestrator grant works", rbRun(["register", "--from", "orchestrator", "--for", "newbie"]).includes("newbie"));
-  rbMustFail("non-orchestrator acl set refused", ["acl", "set", "--from", "work1", "--unfreeze"]);
+  check("frozen board worker-auto grant works", rbRun(["register", "--from", "worker-auto", "--for", "newbie"]).includes("newbie"));
+  rbMustFail("non-worker-auto acl set refused", ["acl", "set", "--from", "work1", "--unfreeze"]);
   fs.rmSync(rbBoard, { recursive: true, force: true });
 }
 // ---- END Phase 1b RBAC + per-board ACLs + group-scoped sends ----
@@ -1459,75 +1459,75 @@ fs.rmSync(secBoard, { recursive: true, force: true });
   const B2KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   const b2KeyEnv = { CREWBUS_BACKUP_KEY: B2KEY };
   b2Run(["init", "--board", b2Board]);
-  const b2OrchOut = b2Run(["orchestrator", "init"]);
+  const b2OrchOut = b2Run(["worker-auto", "init"]);
   const b2OrchTok = (b2OrchOut.match(/token (abt-[0-9a-f]+)/) || [])[1];
-  if (b2OrchTok) b2Tok["orchestrator"] = b2OrchTok;
+  if (b2OrchTok) b2Tok["worker-auto"] = b2OrchTok;
   b2Run(["register", "--from", "w1"]);
-  b2Run(["send", "--from", "orchestrator", "--to", "w1", "--body", "2b hello"]);
+  b2Run(["send", "--from", "worker-auto", "--to", "w1", "--body", "2b hello"]);
   // export -> wipe -> import round-trip: mail byte-equality, secrets stripped
   const b2Out = path.join(os.tmpdir(), "cb-2b-" + Date.now() + ".abbackup.json");
-  check("2b orchestrator export ok", b2Run(["board", "export", "--from", "orchestrator", "--out", b2Out], b2KeyEnv).includes("exported"));
+  check("2b worker-auto export ok", b2Run(["board", "export", "--from", "worker-auto", "--out", b2Out], b2KeyEnv).includes("exported"));
   const b2Env1 = JSON.parse(fs.readFileSync(b2Out, "utf8"));
   check("2b envelope encrypted aes-256-gcm", b2Env1.encrypted === true && b2Env1.algo === "aes-256-gcm" && typeof b2Env1.data === "string");
   const b2MailBefore = fs.readFileSync(path.join(b2Board, "dm", "w1", fs.readdirSync(path.join(b2Board, "dm", "w1"))[0]), "utf8");
   const b2Into = b2Board + "-restored";
-  check("2b import refuses live target without --force", (() => { try { b2Run(["board", "import", "--from", "orchestrator", "--in", b2Out, "--into", b2Board], b2KeyEnv); return false; } catch { return true; } })());
-  b2Run(["board", "import", "--from", "orchestrator", "--in", b2Out, "--into", b2Into, "--force"], b2KeyEnv);
+  check("2b import refuses live target without --force", (() => { try { b2Run(["board", "import", "--from", "worker-auto", "--in", b2Out, "--into", b2Board], b2KeyEnv); return false; } catch { return true; } })());
+  b2Run(["board", "import", "--from", "worker-auto", "--in", b2Out, "--into", b2Into, "--force"], b2KeyEnv);
   const b2MailAfter = fs.readFileSync(path.join(b2Into, "dm", "w1", fs.readdirSync(path.join(b2Into, "dm", "w1"))[0]), "utf8");
   check("2b export->wipe->import mail byte-equality", b2MailBefore === b2MailAfter);
-  check("2b restored agents carry no secrets", !JSON.parse(fs.readFileSync(path.join(b2Into, "agents", "orchestrator.json"), "utf8")).tokenHash);
+  check("2b restored agents carry no secrets", !JSON.parse(fs.readFileSync(path.join(b2Into, "agents", "worker-auto.json"), "utf8")).tokenHash);
   // wrong-key import refused before any write
   const b2IntoBad = b2Board + "-badkey";
-  b2MustFail("2b wrong-key import refused, nothing written", ["board", "import", "--from", "orchestrator", "--in", b2Out, "--into", b2IntoBad, "--force"], { CREWBUS_BACKUP_KEY: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }, "GCM auth failed");
+  b2MustFail("2b wrong-key import refused, nothing written", ["board", "import", "--from", "worker-auto", "--in", b2Out, "--into", b2IntoBad, "--force"], { CREWBUS_BACKUP_KEY: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }, "GCM auth failed");
   check("2b wrong-key wrote nothing", !fs.existsSync(b2IntoBad));
   // password-based key (scrypt) round-trip + plaintext mode
   const b2PwOut = path.join(os.tmpdir(), "cb-2b-pw-" + Date.now() + ".json");
-  b2Run(["board", "export", "--from", "orchestrator", "--out", b2PwOut], { CREWBUS_BACKUP_KEY: "a human password" });
+  b2Run(["board", "export", "--from", "worker-auto", "--out", b2PwOut], { CREWBUS_BACKUP_KEY: "a human password" });
   check("2b password key uses scrypt", JSON.parse(fs.readFileSync(b2PwOut, "utf8")).kdf === "scrypt");
-  b2Run(["board", "import", "--from", "orchestrator", "--in", b2PwOut, "--into", b2Board + "-pw", "--force"], { CREWBUS_BACKUP_KEY: "a human password" });
+  b2Run(["board", "import", "--from", "worker-auto", "--in", b2PwOut, "--into", b2Board + "-pw", "--force"], { CREWBUS_BACKUP_KEY: "a human password" });
   check("2b password round-trip restores mail", fs.existsSync(path.join(b2Board + "-pw", "dm", "w1")));
   const b2PlainOut = path.join(os.tmpdir(), "cb-2b-plain-" + Date.now() + ".json");
-  b2Run(["board", "export", "--from", "orchestrator", "--out", b2PlainOut, "--no-encrypt"]);
+  b2Run(["board", "export", "--from", "worker-auto", "--out", b2PlainOut, "--no-encrypt"]);
   check("2b --no-encrypt plaintext envelope", JSON.parse(fs.readFileSync(b2PlainOut, "utf8")).encrypted === false);
   // quotas: N+1th agent + message refused; storage reports quota vs actual
-  // (board already holds orchestrator + w1)
-  b2Run(["quota", "set", "--from", "orchestrator", "--max-agents", "2", "--tenant", "acme"]);
+  // (board already holds workerAuto + w1)
+  b2Run(["quota", "set", "--from", "worker-auto", "--max-agents", "2", "--tenant", "acme"]);
   b2Run(["register", "--from", "w1"]);
   b2MustFail("2b quota refuses N+1th agent", ["register", "--from", "w2"], null, "maxAgents");
-  b2Run(["quota", "set", "--from", "orchestrator", "--max-agents", "unlimited", "--max-bytes", "1"]);
-  b2MustFail("2b quota refuses N+1th message", ["send", "--from", "orchestrator", "--to", "w1", "--body", "over quota"], null, "maxBytes");
+  b2Run(["quota", "set", "--from", "worker-auto", "--max-agents", "unlimited", "--max-bytes", "1"]);
+  b2MustFail("2b quota refuses N+1th message", ["send", "--from", "worker-auto", "--to", "w1", "--body", "over quota"], null, "maxBytes");
   const b2Storage = JSON.parse(b2Run(["storage", "--json"]));
   check("2b storage reports quota vs actual", b2Storage.quota && b2Storage.quota.bytes && b2Storage.quota.bytes.ok === false && b2Storage.tenant === "acme");
-  b2MustFail("2b non-admin quota-set refused", ["quota", "set", "--from", "w1", "--max-agents", "9"], null, "orchestrator only");
-  b2Run(["quota", "set", "--from", "orchestrator", "--clear"]);
-  check("2b quota cleared, send works again", b2Run(["send", "--from", "orchestrator", "--to", "w1", "--body", "under quota"]).includes("sent "));
+  b2MustFail("2b non-admin quota-set refused", ["quota", "set", "--from", "w1", "--max-agents", "9"], null, "worker-auto only");
+  b2Run(["quota", "set", "--from", "worker-auto", "--clear"]);
+  check("2b quota cleared, send works again", b2Run(["send", "--from", "worker-auto", "--to", "w1", "--body", "under quota"]).includes("sent "));
   // channel quota
-  b2Run(["quota", "set", "--from", "orchestrator", "--max-channels", "1"]);
+  b2Run(["quota", "set", "--from", "worker-auto", "--max-channels", "1"]);
   b2Run(["channel", "create", "c1"]);
   b2MustFail("2b quota refuses N+1th channel", ["channel", "create", "c2"], null, "maxChannels");
-  b2Run(["quota", "set", "--from", "orchestrator", "--clear"]);
+  b2Run(["quota", "set", "--from", "worker-auto", "--clear"]);
   // snapshots: schedule + run + --keep pruning
   const b2SnapDir = fs.mkdtempSync(path.join(os.tmpdir(), "cb-2b-snap-"));
-  b2Run(["snapshot", "schedule", "--from", "orchestrator", "--every", "24h", "--keep", "2", "--out-dir", b2SnapDir, "--no-encrypt"]);
+  b2Run(["snapshot", "schedule", "--from", "worker-auto", "--every", "24h", "--keep", "2", "--out-dir", b2SnapDir, "--no-encrypt"]);
   check("2b snapshot schedule recorded", JSON.parse(fs.readFileSync(path.join(b2Board, "board.json"), "utf8")).snapshot.keep === 2);
   b2Run(["snapshot", "run"]);
   b2Run(["snapshot", "run"]);
   b2Run(["snapshot", "run"]);
   const b2Snaps = fs.readdirSync(b2SnapDir).filter((f) => f.startsWith("snapshot-") && f.endsWith(".abbackup.json"));
   check("2b snapshot --keep prunes to 2", b2Snaps.length === 2);
-  b2MustFail("2b non-admin snapshot-schedule refused", ["snapshot", "schedule", "--from", "w1", "--every", "24h", "--keep", "2", "--out-dir", b2SnapDir, "--no-encrypt"], null, "orchestrator only");
+  b2MustFail("2b non-admin snapshot-schedule refused", ["snapshot", "schedule", "--from", "w1", "--every", "24h", "--keep", "2", "--out-dir", b2SnapDir, "--no-encrypt"], null, "worker-auto only");
   // legal-hold interplay: backups preserve held data, never drop it
-  b2Run(["hold", "place", "--from", "orchestrator", "--reason", "2b litigation"]);
+  b2Run(["hold", "place", "--from", "worker-auto", "--reason", "2b litigation"]);
   const b2HoldOut = path.join(os.tmpdir(), "cb-2b-hold-" + Date.now() + ".json");
-  b2Run(["board", "export", "--from", "orchestrator", "--out", b2HoldOut, "--no-encrypt"]);
+  b2Run(["board", "export", "--from", "worker-auto", "--out", b2HoldOut, "--no-encrypt"]);
   const b2HoldEnv = JSON.parse(fs.readFileSync(b2HoldOut, "utf8"));
   check("2b export preserves the hold record", b2HoldEnv.files.some((f) => f.rel === "holds/legal.json"));
   check("2b export stamps active hold", b2HoldEnv.manifest.hold && b2HoldEnv.manifest.hold.active === true);
-  b2MustFail("2b import over held board refused even with --force", ["board", "import", "--from", "orchestrator", "--in", b2Out, "--into", b2Board, "--force"], b2KeyEnv, "legal hold ACTIVE");
+  b2MustFail("2b import over held board refused even with --force", ["board", "import", "--from", "worker-auto", "--in", b2Out, "--into", b2Board, "--force"], b2KeyEnv, "legal hold ACTIVE");
   b2Run(["snapshot", "run"]);
   b2Run(["snapshot", "run"]);
   check("2b snapshot under hold retains all (no pruning)", fs.readdirSync(b2SnapDir).filter((f) => f.startsWith("snapshot-")).length === 4);
-  b2Run(["hold", "lift", "--from", "orchestrator"]);
+  b2Run(["hold", "lift", "--from", "worker-auto"]);
   b2Run(["snapshot", "run"]);
   check("2b snapshot pruning resumes after lift", fs.readdirSync(b2SnapDir).filter((f) => f.startsWith("snapshot-")).length === 2);
   fs.rmSync(b2HoldOut, { force: true });
@@ -1562,12 +1562,12 @@ fs.rmSync(secBoard, { recursive: true, force: true });
     check(label, bad);
   };
   p2Run(["init", "--board", p2Board]);
-  const p2OrchOut = p2Run(["orchestrator", "init"]);
+  const p2OrchOut = p2Run(["worker-auto", "init"]);
   const p2OrchTok = (p2OrchOut.match(/token (abt-[0-9a-f]+)/) || [])[1];
-  if (p2OrchTok) p2Tok["orchestrator"] = p2OrchTok;
+  if (p2OrchTok) p2Tok["worker-auto"] = p2OrchTok;
   p2Run(["register", "--from", "work1"]);
   // signed envelope: every record carries v:1 + sig + prevHash + role/auth
-  p2Run(["send", "--from", "orchestrator", "--to", "work1", "--body", "p2a hello"]);
+  p2Run(["send", "--from", "worker-auto", "--to", "work1", "--body", "p2a hello"]);
   const p2ChainLines = fs.readFileSync(path.join(p2Board, "logs", "chain.jsonl"), "utf8").trim().split("\n");
   const p2ChainRecs = p2ChainLines.map((l) => JSON.parse(l));
   check("2a audit envelope is v:1 with sig chain", p2ChainRecs.length > 0 && p2ChainRecs.every((r) => r.v === 1 && typeof r.sig === "string" && r.sig.length === 64 && r.prevHash === r.prev && typeof r.role === "string" && typeof r.authMethod === "string"));
@@ -1592,14 +1592,14 @@ fs.rmSync(secBoard, { recursive: true, force: true });
   fs.rmSync(p2Copy, { recursive: true, force: true });
   // legal hold: status/place/prune-refusal/lift/unblock + RBAC
   check("2a hold status idle", p2Run(["hold", "status"]).includes("no active legal hold"));
-  p2MustFail("2a worker cannot place hold", ["hold", "place", "--from", "work1", "--reason", "x"], "orchestrator only");
-  check("2a hold place", p2Run(["hold", "place", "--from", "orchestrator", "--reason", "litigation XYZ"]).includes("PLACED"));
+  p2MustFail("2a worker cannot place hold", ["hold", "place", "--from", "work1", "--reason", "x"], "worker-auto only");
+  check("2a hold place", p2Run(["hold", "place", "--from", "worker-auto", "--reason", "litigation XYZ"]).includes("PLACED"));
   check("2a worker reads hold status", p2Run(["hold", "status", "--from", "work1"]).includes("litigation XYZ"));
   check("2a hold record written", JSON.parse(fs.readFileSync(path.join(p2Board, "holds", "legal.json"), "utf8")).active === true);
-  p2MustFail("2a hold blocks prune", ["prune", "--from", "orchestrator", "--older-than", "0s"], "legal hold ACTIVE");
-  p2MustFail("2a hold blocks prune dry-run", ["prune", "--from", "orchestrator", "--older-than", "7d", "--dry-run"], "legal hold ACTIVE");
-  check("2a hold lift", p2Run(["hold", "lift", "--from", "orchestrator"]).includes("LIFTED"));
-  check("2a prune unblocked after lift", p2Run(["prune", "--from", "orchestrator", "--older-than", "7d", "--dry-run"]).includes("would prune"));
+  p2MustFail("2a hold blocks prune", ["prune", "--from", "worker-auto", "--older-than", "0s"], "legal hold ACTIVE");
+  p2MustFail("2a hold blocks prune dry-run", ["prune", "--from", "worker-auto", "--older-than", "7d", "--dry-run"], "legal hold ACTIVE");
+  check("2a hold lift", p2Run(["hold", "lift", "--from", "worker-auto"]).includes("LIFTED"));
+  check("2a prune unblocked after lift", p2Run(["prune", "--from", "worker-auto", "--older-than", "7d", "--dry-run"]).includes("would prune"));
   check("2a hold place/lift in audit trail", p2Run(["log", "--json", "--limit", "10"]).includes("hold-lift"));
   fs.rmSync(p2Board, { recursive: true, force: true });
 }
@@ -1621,11 +1621,11 @@ fs.rmSync(secBoard, { recursive: true, force: true });
     return out;
   };
   capsRun(["init", "--harness", "opencode"]);
-  const capsOrchOut = capsRun(["orchestrator", "init"]);
+  const capsOrchOut = capsRun(["worker-auto", "init"]);
   const capsOrchTok = (capsOrchOut.match(/token (abt-[0-9a-f]+)/) || [])[1];
-  if (capsOrchTok) capsTok["orchestrator"] = capsOrchTok;
-  capsRun(["send", "--from", "orchestrator", "--to", "keepme", "--body", "keep this"]);
-  capsRun(["send", "--from", "orchestrator", "--to", "doomed", "--body", "prune me"]);
+  if (capsOrchTok) capsTok["worker-auto"] = capsOrchTok;
+  capsRun(["send", "--from", "worker-auto", "--to", "keepme", "--body", "keep this"]);
+  capsRun(["send", "--from", "worker-auto", "--to", "doomed", "--body", "prune me"]);
   // Age one DM out so prune mints a real tombstone next to the channel post.
   const doomDir = path.join(capsBoard, "dm", "doomed");
   const doomFile = fs.readdirSync(doomDir).map((f) => path.join(doomDir, f)).find((p) => {
@@ -1635,7 +1635,7 @@ fs.rmSync(secBoard, { recursive: true, force: true });
   doomDoc.at = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
   fs.writeFileSync(doomFile, JSON.stringify(doomDoc, null, 2) + "\n");
   capsRun(["channel", "create", "caps-chan"]);
-  capsRun(["channel", "post", "caps-chan", "--from", "orchestrator", "--body", "hello chan"]);
+  capsRun(["channel", "post", "caps-chan", "--from", "worker-auto", "--body", "hello chan"]);
   capsRun(["prune", "--older-than", "7d"]);
   check("caps: temp board holds a channel post + tombstone",
     fs.existsSync(path.join(capsBoard, "channels", "caps-chan.log.jsonl")) &&

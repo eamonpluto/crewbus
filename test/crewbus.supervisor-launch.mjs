@@ -5,7 +5,7 @@ import path from "node:path";
 
 import {
   readRuntime,
-  readOrchestratorRuntime,
+  readWorkerAutoRuntime,
   listRuns,
   loadManifests,
 } from "../bin/lib/crew-store.js";
@@ -84,13 +84,13 @@ try {
   assert.equal(isScopePaused(tmp, scope), true);
   console.log("PASS  checkProviderLimitGate: local bypass keeps pause active");
 
-  // 7. markStoppedForKill stops orchestrator and --all active crews
-  const stopped = markStoppedForKill(tmp, { orchestrator: true, all: true, reason: "test_stop" });
-  assert.ok(stopped.some((s) => s.kind === "orchestrator"));
+  // 7. markStoppedForKill stops worker-auto and --all active crews
+  const stopped = markStoppedForKill(tmp, { workerAuto: true, all: true, reason: "test_stop" });
+  assert.ok(stopped.some((s) => s.kind === "worker-auto"));
   assert.ok(stopped.some((s) => s.kind === "crew" && s.crewId === m.id));
-  assert.equal(readOrchestratorRuntime(tmp).runtime.lanes.orchestrator.desiredStopped, true);
+  assert.equal(readWorkerAutoRuntime(tmp).runtime.lanes.workerAuto.desiredStopped, true);
   assert.equal(loadManifests(tmp).manifests.find((x) => x.id === m.id).state, "stopped");
-  console.log("PASS  markStoppedForKill: marks orchestrator + all crews stopped");
+  console.log("PASS  markStoppedForKill: marks workerAuto + all crews stopped");
 
   console.log("supervisor-launch: all green");
 } finally {

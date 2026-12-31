@@ -9,7 +9,7 @@ const check = (label, cond) => {
 // --- buildSpawnPrompt carries the blocked-approval step ---
 const prompt = buildSpawnPrompt({
   name: "w",
-  orchestrator: "orchestrator",
+  workerAuto: "worker-auto",
   body: "b",
   replyId: "msg-1",
   cwd: "/tmp",
@@ -22,7 +22,7 @@ check("spawn prompt: threaded on brief id", prompt.includes("--reply msg-1"));
 check("spawn prompt: body keys", ["command:", "cwd:", "why:", "tried-instead:"].every((k) => prompt.includes(k)));
 check("spawn prompt: listen 300s fail-closed", prompt.includes("listen --timeout 300000") && prompt.includes("300s") && prompt.includes("fail-closed"));
 check("spawn prompt: verdict outcomes", prompt.includes("approved") && prompt.includes("denied"));
-check("spawn prompt: orchestrator-only verdicts", prompt.includes("only from orchestrator"));
+check("spawn prompt: worker-auto-only verdicts", prompt.includes("only from worker-auto"));
 check("spawn prompt: secrets never approvable", prompt.includes("never approvable"));
 
 // --- buildRespawnBrief points at the same protocol ---
@@ -33,7 +33,7 @@ const brief = buildRespawnBrief({
   briefId: "msg-1",
   harnessSessionId: "SID",
   harness: "claude",
-  orchestrator: "orchestrator",
+  workerAuto: "worker-auto",
 });
 
 check("respawn brief: points at approval protocol", brief.includes("approval:") && brief.includes("300000"));

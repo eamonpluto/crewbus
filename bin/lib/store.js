@@ -223,7 +223,7 @@ export function getFlag(args, flag) { // line 658
 
 // Positional args with flag values removed (so `send --from alice --to bob`
 // with no body doesn't mistake "alice bob" for a message).
-export const VALUE_FLAGS = new Set(["--from", "--to", "--to-file", "--to-group", "--body", "--subject", "--reply", "--replyTo", "--session", "--board", "--limit", "--after", "--timeout", "--id", "--harness", "--cmd", "--cwd", "--model", "--orchestrator-model", "--reasoning", "--orchestrator-reasoning", "--max-turns", "--allow-tools", "--window", "--older-than", "--lines", "--token", "--port", "--host", "--group", "--add", "--batch", "--with", "--interval", "--count", "--prefix", "--max-spawn", "--pool-size", "--pool", "--queue", "--agents", "--iters", "--scope", "--ttl", "--worktree", "--branch", "--grep", "--priority", "--max-chars", "--cursor", "--verify", "--msg", "--artifact", "--registry", "--crew", "--env-file", "--summary"]); // line 665 + supervisor flags
+export const VALUE_FLAGS = new Set(["--from", "--to", "--to-file", "--to-group", "--body", "--subject", "--reply", "--replyTo", "--session", "--board", "--limit", "--after", "--timeout", "--id", "--harness", "--cmd", "--cwd", "--model", "--worker-auto-model", "--reasoning", "--worker-auto-reasoning", "--max-turns", "--allow-tools", "--window", "--older-than", "--lines", "--token", "--port", "--host", "--group", "--add", "--batch", "--with", "--interval", "--count", "--prefix", "--max-spawn", "--pool-size", "--pool", "--queue", "--agents", "--iters", "--scope", "--ttl", "--worktree", "--branch", "--grep", "--priority", "--max-chars", "--cursor", "--verify", "--msg", "--artifact", "--registry", "--crew", "--env-file", "--summary"]); // line 665 + supervisor flags
 
 // Comma-separated recipients: `--to alice,bob,carol` fans out one DM per
 // recipient (same body/subject, unique id each). Keeps the DM-only model
@@ -236,7 +236,7 @@ for (const _f of ["--sender-type", "--fwd", "--secret", "--device", "--pair-toke
 export function cleanSenderType(raw) { // line 1181
   if (raw === undefined || raw === null || String(raw).trim() === "") return undefined;
   const t = String(raw).trim().toLowerCase();
-  if (!["human", "orchestrator", "peer"].includes(t)) fail(`--sender-type must be human|orchestrator|peer (got "${raw}")`);
+  if (!["human", "worker-auto", "peer"].includes(t)) fail(`--sender-type must be human|worker-auto|peer (got "${raw}")`);
   return t;
 }
 

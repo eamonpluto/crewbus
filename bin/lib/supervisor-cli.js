@@ -78,7 +78,7 @@ function checkTokenIfFrom(d, flags, action, requireFrom = false) {
 function printHumanStatus(st) {
   console.log(`Board: ${st.board}`);
   console.log(`Lease: ${st.lease.live ? "live" : "none"}${st.lease.owner && st.lease.owner.pid ? ` (pid ${st.lease.owner.pid})` : ""}`);
-  console.log(`Orchestrator: phase=${st.orchestrator.phase} desired=${st.orchestrator.desired} (${st.orchestrator.reason}) pid=${st.orchestrator.pid ?? "-"} attempts=${st.orchestrator.attempts}`);
+  console.log(`Worker-Auto: phase=${st.workerAuto.phase} desired=${st.workerAuto.desired} (${st.workerAuto.reason}) pid=${st.workerAuto.pid ?? "-"} attempts=${st.workerAuto.attempts}`);
   const limScopes = Array.isArray(st.providerLimits) ? st.providerLimits : (st.providerLimits && st.providerLimits.scopes) || [];
   if (limScopes.length > 0) {
     console.log("Provider limits:");

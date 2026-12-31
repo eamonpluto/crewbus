@@ -1,7 +1,7 @@
-# Orchestrator Resilience Specification
+# Worker-Auto Resilience Specification
 
 Status: proposed implementation spec (v1 design, pre-implementation)
-Related: [ORCHESTRATOR_RESILIENCE_TASKS.md](ORCHESTRATOR_RESILIENCE_TASKS.md),
+Related: [WORKER_AUTO_RESILIENCE_TASKS.md](WORKER_AUTO_RESILIENCE_TASKS.md),
 [ARCHITECTURE.md](ARCHITECTURE.md), [DELIVERY.md](DELIVERY.md),
 [HA.md](HA.md), [LONG_RUNS.md](LONG_RUNS.md), [ISOLATION.md](ISOLATION.md)
 
@@ -14,19 +14,19 @@ session ids, model/reasoning selections, and pool state. It also launches
 processes detached, so closing a terminal does not stop them, and it detects
 post-reboot pid reuse before acting on a recorded pid.
 
-The **orchestrator process itself is not resilient**, however:
+The **worker-auto process itself is not resilient**, however:
 
 - Its monitoring loop is prompt-driven. If the LLM stops polling, wedges,
   loses its harness, or exits without finishing its crew, nothing detects it.
 - If it exits, crashes, or the machine reboots, no watchdog restarts it.
-  A later `spawn` can provision a fresh orchestrator, and `spawn --count 0`
+  A later `spawn` can provision a fresh worker-auto, and `spawn --count 0`
   revives one manually, but recovery is operator-initiated and loses the
   prior session.
 - `spawnedLifetime: "persistent"` only means "not budget-reaped". It does
   not imply supervision, autostart, or restart.
-- `provisionOrchestrator` is check-then-boot without a single-flight lock;
+- `provisionWorkerAuto` is check-then-boot without a single-flight lock;
   concurrent boot paths can race.
-- Worker monitoring/respawn is done by the orchestrator LLM or by the
+- Worker monitoring/respawn is done by the worker-auto LLM or by the
   foreground `pool` loop (120-second window). Neither is a background
   daemon.
 - A provider quota/rate-limit exit is indistinguishable from an ordinary
@@ -35,13 +35,13 @@ The **orchestrator process itself is not resilient**, however:
   respawning into an exhausted 5-hour/weekly subscription window or an
   API quota. Other provider errors (bad credentials, removed models,
   provider outages) are likewise treated as generic crashes.
-- `serve`/`web` ensure the orchestrator identity exists; they do not keep
-  an orchestrator process alive.
+- `serve`/`web` ensure the worker-auto identity exists; they do not keep
+  an worker-auto process alive.
 - Relay high availability replicates board state. It does not keep an
-  orchestrator or its workers running.
+  worker-auto or its workers running.
 
 The goal is a board-level control plane that **recovers autonomously from
-worker/orchestrator crashes, supervisor crashes, and a full host reboot**,
+worker/worker-auto crashes, supervisor crashes, and a full host reboot**,
 while preserving CrewBus's local-first, zero-dependency, cross-platform
 model.
 
@@ -51,9 +51,9 @@ model.
 
 1. **Separate deterministic liveness from LLM judgement.** A small Node
    supervisor owns process liveness, restart policy, and durable state. The
-   LLM orchestrator owns triage, approvals, verification, and reporting.
+   LLM worker-auto owns triage, approvals, verification, and reporting.
 2. **Automatic recovery on the host.** Restart dead workers and the
-   orchestrator with bounded backoff, preserving harness sessions where
+   worker-auto with bounded backoff, preserving harness sessions where
    possible and rehydrating from board state where not.
 3. **Survive a full reboot.** Install as a per-board native OS service that
    starts at boot/login, proves old pids are dead (including boot-id and
@@ -91,7 +91,7 @@ model.
 - Exactly-once external side effects are impossible. Respawned workers must
   use checkpoints and idempotent actions; the supervisor bounds retries,
   not duplicate side effects.
-- The LLM orchestrator can be restarted, not made infallible. A live but
+- The LLM worker-auto can be restarted, not made infallible. A live but
   semantically stuck model is not automatically killed in v1 unless an
   explicit stall policy is enabled.
 - Antigravity and Cursor have no reliable session resume. They are recovered
@@ -131,7 +131,7 @@ OS service manager (systemd / launchd / Task Scheduler)
        ├─ provider-failure classifier + shared provider-limit pauses
        ├─ run journal + audit chain
        └─ shared process launcher (same boot/respawn code as CLI)
-            ├─ LLM orchestrator lane (board singleton, managed)
+            ├─ LLM worker-auto lane (board singleton, managed)
             └─ worker lanes (managed crews / delegated pools)
 ```
 
@@ -143,8 +143,8 @@ OS service manager (systemd / launchd / Task Scheduler)
 | Restart/backoff/attempt caps | supervisor |
 | Provider failure class, reset waiting, shared provider pauses | pure classifier + supervisor; same pause store checked by CLI/pool launches |
 | Session resume / fresh rehydration | supervisor + shared boot helpers |
-| Durable crew desired state | manifest (written by spawn/launch/pool/orchestrator/operator) |
-| Triage, approvals, verification, aggregate | LLM orchestrator |
+| Durable crew desired state | manifest (written by spawn/launch/pool/worker-auto/operator) |
+| Triage, approvals, verification, aggregate | LLM worker-auto |
 | Message delivery, board history | existing CrewBus board |
 | OS start-at-boot/crash restart | systemd / launchd / Task Scheduler |
 
@@ -166,7 +166,7 @@ must mark each crew complete before exiting.
 │   ├── lease/                     # atomic lock directory + owner.json
 │   ├── runtime/
 │   │   ├── <crewId>.json          # per-lane runtime/attempts (local)
-│   │   └── orchestrator.json      # board-level orchestrator runtime
+│   │   └── worker-auto.json      # board-level worker-auto runtime
 │   ├── runs/
 │   │   └── <runId>.json           # launch intent/result journal entries
 │   ├── provider-limits.json       # shared provider/account pauses (locally readable by CLI/pool)
@@ -208,7 +208,7 @@ Board-local paths are stored relative to the board root; `cwd` is absolute.
   "state": "active",
   "createdAt": "2026-12-30T00:00:00.000Z",
   "updatedAt": "2026-12-30T00:00:00.000Z",
-  "createdBy": "orchestrator",
+  "createdBy": "worker-auto",
   "cwd": "/abs/project",
   "mission": {
     "subject": "harden parser",
@@ -222,8 +222,8 @@ Board-local paths are stored relative to the board root; `cwd` is absolute.
     "maxTotalRespawns": 24,
     "backoffMs": [5000, 30000, 120000],
     "healthyResetMs": 300000,
-    "orchestratorMaxRestarts": 5,
-    "orchestratorBackoffMs": [2000, 10000, 30000, 60000, 120000],
+    "workerAutoMaxRestarts": 5,
+    "workerAutoBackoffMs": [2000, 10000, 30000, 60000, 120000],
     "resumeSession": true,
     "freshFallback": true,
     "respectProviderLimits": true,
@@ -234,7 +234,7 @@ Board-local paths are stored relative to the board root; `cwd` is absolute.
     "quotaResumeJitterMs": 60000,
     "quotaResetGraceMs": 30000
   },
-  "orchestrator": {
+  "worker-auto": {
     "harness": "opencode",
     "model": "provider/model",
     "reasoning": "high",
@@ -278,17 +278,17 @@ Manifest semantics:
 
 - `state`: `active | completed | failed | stopped | needs_attention`.
 - `kind`:
-  - `crew` — fixed worker set with a board orchestrator (normal spawn/launch).
-  - `orchestrator` — orchestrator revive lane with no workers (`spawn --count 0`).
-  - `pool` — queue-driven worker set with `pool.size`; optional orchestrator.
-  - `ad-hoc` — worker-only launch with no orchestrator; `policy.managed`
+  - `crew` — fixed worker set with a board worker-auto (normal spawn/launch).
+  - `worker-auto` — worker-auto revive lane with no workers (`spawn --count 0`).
+  - `pool` — queue-driven worker set with `pool.size`; optional worker-auto.
+  - `ad-hoc` — worker-only launch with no worker-auto; `policy.managed`
     defaults to `false` (for example remote `/api/spawn`). Can be adopted
     explicitly.
 - `workers[].desired`: `queued` (pool only), `running`, `completed`, or
-  `stopped`. Only an operator/orchestrator command changes desired state;
+  `stopped`. Only an operator/worker-auto command changes desired state;
   automatic reply/completion is recorded in runtime.
-- `orchestrator` may be `null` for pool/ad-hoc manifests.
-- `quotaScope` is optional on orchestrator and worker specs. It is a
+- `worker-auto` may be `null` for pool/ad-hoc manifests.
+- `quotaScope` is optional on worker-auto and worker specs. It is a
   non-secret local pause-bucket label (for example `anthropic` or
   `anthropic-work`), not a credential. When absent it is derived from the
   harness and model provider: claude→anthropic, codex→openai, grok→xai,
@@ -305,7 +305,7 @@ Manifest semantics:
 
 ### 4.3 Local runtime state
 
-`supervisor/runtime/<crewId>.json` (and `orchestrator.json` for the
+`supervisor/runtime/<crewId>.json` (and `worker-auto.json` for the
 board-level lane):
 
 ```json
@@ -368,7 +368,7 @@ Every launch attempt records:
   "runId": "run-...",
   "crewId": "crew-...",
   "lane": "w1",
-  "kind": "worker | orchestrator | pool-worker",
+  "kind": "worker | worker-auto | pool-worker",
   "attempt": 1,
   "phase": "intent | spawned | failed | uncertain",
   "requestedAt": "...",
@@ -494,21 +494,21 @@ is not frozen during a provider pause.
   `needs_attention` without burning retry budget; provider-transient
   failures remain on the bounded crash path.
 
-### 6.2 Board-level orchestrator lane
+### 6.2 Board-level worker-auto lane
 
-There is one global `orchestrator` lane per board, matching the existing
+There is one global `worker-auto` lane per board, matching the existing
 identity model. It is needed while any active managed manifest has an
-`orchestrator` spec. Multiple crews share it.
+`worker-auto` spec. Multiple crews share it.
 
 Desired running when:
 
 - at least one active manifest with `policy.managed` has a non-null
-  orchestrator spec, and
+  worker-auto spec, and
 - the runtime has not been explicitly marked desired `stopped` by the
   operator, and
 - no budget/deadline cap has been exhausted.
 
-When the orchestrator is not running:
+When the worker-auto is not running:
 
 - **Crash/restart:** restart with the runtime's persisted boot spec
   (harness/model/reasoning/auto/budget) and original budget clock, not a
@@ -516,42 +516,42 @@ When the orchestrator is not running:
 - **Session resume:** if the harness supports resume and a session id was
   captured, resume it with a supervisor catch-up brief. Otherwise boot
   fresh with a rehydration prompt.
-- **First boot / explicitly reset:** use the orchestrator spec from the
+- **First boot / explicitly reset:** use the worker-auto spec from the
   active manifest being provisioned (earliest active manifest when runtime
   has no spec).
-- **Completion:** the managed orchestrator prompt says to run
-  `crewbus supervisor complete --from orchestrator --crew <id>` for each
+- **Completion:** the managed worker-auto prompt says to run
+  `crewbus supervisor complete --from worker-auto --crew <id>` for each
   finished crew, then exit. When no active orchestrated manifests remain,
-  an exiting orchestrator is not restarted. If it exits while active crews
+  an exiting worker-auto is not restarted. If it exits while active crews
   remain without completion, it is treated as a crash and restarted up to
-  `orchestratorMaxRestarts`. A running orchestrator resets its consecutive
+  `workerAutoMaxRestarts`. A running worker-auto resets its consecutive
   restart counter after `healthyResetMs`.
-- **Budget:** if an orchestrator budget/deadline is exhausted, do not
+- **Budget:** if an worker-auto budget/deadline is exhausted, do not
   restart; mark its crew lanes `needs_attention`/paused and report it.
-- **Provider limits:** if the orchestrator terminates with a classified
+- **Provider limits:** if the worker-auto terminates with a classified
   quota failure, it enters `quota_blocked` and shares the same provider
-  scope pause as workers. It does not consume `orchestratorMaxRestarts`;
+  scope pause as workers. It does not consume `workerAutoMaxRestarts`;
   after the pause clears, restart/resume it with the normal catch-up path.
   Hard quota, auth, and configuration failures become `needs_attention`.
   Workers on a different provider scope are unaffected and continue; if
-  the orchestrator's scope is paused, no launch on that scope may race the
-  pause. The live orchestrator is told in managed mode not to manually
+  the worker-auto's scope is paused, no launch on that scope may race the
+  pause. The live worker-auto is told in managed mode not to manually
   respawn/spawn against a paused scope (section 6.3). Its budget clock is
   wall-clock and continues during the pause.
-- **Manual kill:** `spawn-kill --to orchestrator` sets a board-level
+- **Manual kill:** `spawn-kill --to worker-auto` sets a board-level
   desired-stopped override and prints that managed crews will not be
   supervised until `supervisor resume` or `spawn --count 0`.
 
-### 6.3 Orchestrator prompts
+### 6.3 Worker-Auto prompts
 
-`buildOrchestratorPrompt` gains a `managed` mode:
+`buildWorkerAutoPrompt` gains a `managed` mode:
 
 - Health/respawn instructions change: the supervisor owns process liveness
-  and automatic respawn; the orchestrator must not race it with manual
+  and automatic respawn; the worker-auto must not race it with manual
   `respawn` calls for managed lanes. It uses `crewbus supervisor status`
   to inspect health and focuses on approvals, triage, verification, and
   reporting.
-- Exit discipline: call `crewbus supervisor complete --from orchestrator
+- Exit discipline: call `crewbus supervisor complete --from worker-auto
   --crew <id>` for every finished crew before exiting; otherwise an exit
   with active crews is a crash and will be restarted.
 - It receives its board's `crewId`(s), token-file reminder, and active crew
@@ -563,7 +563,7 @@ When the orchestrator is not running:
   provider scope it may continue normal coordination. It is shown the next
   reset/fallback time and affected scope.
 
-New pure helper `buildOrchestratorRehydrationPrompt` builds a bounded
+New pure helper `buildWorkerAutoRehydrationPrompt` builds a bounded
 fresh-start prompt from active manifests and board state: board root, token
 file path, active crew ids/missions/rosters, open lanes/checkpoints, pending
 approval asks, supervisor behavior, and completion command. Used for fresh
@@ -772,12 +772,12 @@ Per-lane behavior when a dead, unreplied lane classifies as `usage_limit`:
 3. With a usable future reset within `maxQuotaWaitMs` (7 days default):
    set scope `pausedUntil` to `max(existing, resetAt + grace)`;
    `nextAttemptAt = pausedUntil + deterministicJitter(scope, lane, resetAt)`
-   for workers (orchestrator: `nextAttemptAt = pausedUntil`, no jitter).
+   for workers (worker-auto: `nextAttemptAt = pausedUntil`, no jitter).
 4. Without a usable reset (missing, invalid, or already past): use
    `quotaOpaqueBackoffMs[quotaFailures - 1]` for failures 1–3, i.e. 2, 5,
    then 15 minutes. Extend the shared scope pause by at least that delay
    and set the lane's `nextAttemptAt` to the pause plus worker jitter
-   (orchestrator: no jitter). A reset learned on any retry is handled by
+   (worker-auto: no jitter). A reset learned on any retry is handled by
    rule 3; another reset-less failure advances to the next delay; failure 4
    hits the cap in rule 2.
 5. A reset later than `maxQuotaWaitMs` is not armed: mark the scope
@@ -787,9 +787,9 @@ Per-lane behavior when a dead, unreplied lane classifies as `usage_limit`:
 
 `deterministicJitter(scope, lane, resetAt)` hashes those inputs to
 `0..quotaResumeJitterMs` (default 60 s) so a fleet sharing a reset does not
-stampede at the same second. The orchestrator retries first at the pause's
+stampede at the same second. The worker-auto retries first at the pause's
 expiry (no jitter), workers stagger. A scope pause blocks **all** launches
-in that scope—supervisor worker/orchestrator/pool launches, foreground pool
+in that scope—supervisor worker/worker-auto/pool launches, foreground pool
 replacements/queue starts, direct CLI spawn/respawn/launch, and remote
 launch paths. It never kills or pauses an already-running process; that
 process may finish or fail on its own, and its failure joins the same
@@ -802,7 +802,7 @@ accumulate a false cap; a lane that repeatedly fails right after each
 scheduled retry does hit the cap. Crash launch failures, auth/config
 errors, and manual stops do not increment `quotaFailures`; conversely a
 quota failure never increments crash `respawns`, `attempts`-for-cap, or
-orchestrator restart counters. `attempts` still counts launches for audit.
+worker-auto restart counters. `attempts` still counts launches for audit.
 
 Operator controls:
 
@@ -821,7 +821,7 @@ Operator controls:
   paused scope with the scope, reset/next time, and guidance; local operator
   `--ignore-limit-pause` bypasses the gate for one requested manual lane
   launch (for a pool, only that one lane; queued lanes remain gated).
-  Remote API requests and orchestrator-token actions cannot use the
+  Remote API requests and worker-auto-token actions cannot use the
   override. `supervisor resume --crew` also does not bypass a pause.
 - `quotaAutoResume:false` records the shared pause but sends the lane to
   `needs_attention` instead of scheduling an automatic retry; operator
@@ -845,8 +845,8 @@ Defaults (overridable in manifest policy or future board config):
 | `healthyResetMs` | `300000` | sustained uptime resets consecutive respawn counter (not total cap) |
 | `resumeSession` | `true` | prefer harness resume when supported and id captured |
 | `freshFallback` | `true` | fresh/rehydrated launch when resume unavailable |
-| `orchestratorMaxRestarts` | `5` | consecutive orchestrator restarts before `needs_attention` |
-| `orchestratorBackoffMs` | `[2000, 10000, 30000, 60000, 120000]` | orchestrator backoff |
+| `workerAutoMaxRestarts` | `5` | consecutive worker-auto restarts before `needs_attention` |
+| `workerAutoBackoffMs` | `[2000, 10000, 30000, 60000, 120000]` | worker-auto backoff |
 | `respectProviderLimits` | `true` | classify terminal provider failures and honor shared scope pauses |
 | `quotaAutoResume` | `true` | automatically schedule retries after provider limits/pauses |
 | `maxQuotaWaitMs` | `604800000` (7 d) | refuse to arm an automatic wait for a reset farther out |
@@ -898,7 +898,7 @@ Each tick:
    lanes. Adopt live lanes whose agent/run records match this board/crew and
    current host identity; never spawn a second process for an already-live
    matching lane. Never read a live lane's log to classify it.
-4. **Classify** each lane and the board orchestrator using section 6.
+4. **Classify** each lane and the board worker-auto using section 6.
    Update runtime phases/attempts/session ids. When a dead unreplied lane
    classifies as a provider failure, atomically max-merge the shared scope
    pause before planning; hard quota creates a scope `manual_block`.
@@ -912,7 +912,7 @@ Each tick:
      rescheduling if a shared pause was extended by another failure;
    - pool queue launches up to concurrency limit, skipping scopes whose
      shared pause is active;
-   - orchestrator start/resume/rehydrate if desired and backoff elapsed,
+   - worker-auto start/resume/rehydrate if desired and backoff elapsed,
      likewise deferred while its scope is paused;
    - operator-requested stops/kills and `clear-limit` effects;
    - no action for terminal/capped/uncertain lanes or paused scopes.
@@ -936,7 +936,7 @@ Each tick:
 8. **Sleep** until next interval, next scheduled lane/pause deadline
    (capped by interval), or signal.
 
-Ordering favors orchestrator restart before/alongside workers so new
+Ordering favors worker-auto restart before/alongside workers so new
 workers have a coordinator; independent lanes proceed even if one lane
 fails. On startup with old live lanes, adopt them before planning any
 replacement.
@@ -950,10 +950,10 @@ crewbus supervisor run [--board <path>] [--interval <ms>] [--once] [--env-file <
 crewbus supervisor status [--board <path>] [--json]
 crewbus supervisor install [--scope user|system] [--env-file <path>] [--no-start] [--dry-run] [--print-only]
 crewbus supervisor uninstall [--scope user|system]
-crewbus supervisor complete --from orchestrator --crew <id> [--summary "..."] [--token <t>]
-crewbus supervisor stop --crew <id> [--keep-running] [--reason "..."] [--from orchestrator] [--token <t>]
-crewbus supervisor resume --crew <id> [--from orchestrator] [--token <t>]
-crewbus supervisor adopt --crew <id> [--from orchestrator] [--token <t>]
+crewbus supervisor complete --from worker-auto --crew <id> [--summary "..."] [--token <t>]
+crewbus supervisor stop --crew <id> [--keep-running] [--reason "..."] [--from worker-auto] [--token <t>]
+crewbus supervisor resume --crew <id> [--from worker-auto] [--token <t>]
+crewbus supervisor adopt --crew <id> [--from worker-auto] [--token <t>]
 crewbus supervisor limits [--board <path>] [--json]
 crewbus supervisor clear-limit --scope <key> [--reason "..."] [--board <path>]
 ```
@@ -963,13 +963,13 @@ crewbus supervisor clear-limit --scope <key> [--reason "..."] [--board <path>]
 - `status`: read-only; joins manifests + runtime + agent liveness. `--json`
   schema below.
 - `install|uninstall`: OS service management (section 10).
-- `complete`: token-checked orchestrator action; marks the manifest
+- `complete`: token-checked worker-auto action; marks the manifest
   `completed` with summary in `resolution`, writes audit record. Does not
   kill live processes; supervisor stops restarting that crew immediately.
 - `stop`: marks `stopped`; by default terminates live lanes belonging to
   that crew (via safe process-tree kill); `--keep-running` only stops
   supervision. If no active orchestrated manifest remains after a stop,
-  supervisor stops the orchestrator (kill if still alive after a short
+  supervisor stops the worker-auto (kill if still alive after a short
   grace) unless another active crew needs it.
 - `resume`: re-arms a stopped/completed/failed/needs_attention crew by
   setting state `active`, resetting lane attempt/quota counters and
@@ -991,9 +991,9 @@ crewbus supervisor clear-limit --scope <key> [--reason "..."] [--board <path>]
   `stop`, `resume`, `adopt`, `limits`, `clear-limit`) follow the
   existing local-CLI trust model; when `--from` is supplied, token+role
   are checked. `clear-limit` is local-operator-only: remote requests and
-  orchestrator-token actions cannot clear a provider pause. `complete`
-  always requires orchestrator identity/token and a new RBAC action
-  `supervise` (orchestrator only).
+  worker-auto-token actions cannot clear a provider pause. `complete`
+  always requires worker-auto identity/token and a new RBAC action
+  `supervise` (worker-auto only).
 
 ### 9.2 `status --json` shape
 
@@ -1031,8 +1031,8 @@ crewbus supervisor clear-limit --scope <key> [--reason "..."] [--board <path>]
       }
     }
   ],
-  "orchestrator": {
-    "lane": "orchestrator",
+  "worker-auto": {
+    "lane": "worker-auto",
     "desired": "running",
     "phase": "running",
     "pid": 333,
@@ -1133,7 +1133,7 @@ Additional rules:
 - **Supervisor restart must not kill crew processes.** On Linux use
   `KillMode=process` for the supervisor unit so managed detached processes
   survive a supervisor restart and are adopted by the new supervisor. On
-  all platforms, worker/orchestrator processes are detached; service stop
+  all platforms, worker/worker-auto processes are detached; service stop
   terminates the supervisor, not the crew. `supervisor uninstall` prints
   that running lanes continue unsupervised unless explicitly stopped.
 - **Environment / credentials.** systemd user, launchd, and Task Scheduler
@@ -1172,14 +1172,14 @@ writing an intent, every launch helper resolves the launch spec's
 `quotaScope` and checks `provider-limits.json` under the scope lock; an
 active pause or manual block refuses the launch with scope/reset/guidance
 unless it is a single local-operator launch with `--ignore-limit-pause`.
-Remote requests, orchestrator-token actions, and managed supervisor actions
+Remote requests, worker-auto-token actions, and managed supervisor actions
 cannot bypass the gate. A refused launch creates no run record and consumes
 no lane attempt. All launch snapshots carry `quotaScope`, and run records
 carry the exact log path used for later classification.
 
-- **`spawn`**: creates a `crew` manifest (or updates/creates `orchestrator`
+- **`spawn`**: creates a `crew` manifest (or updates/creates `worker-auto`
   manifest for `--count 0`), records worker specs, uses managed
-  orchestrator prompt. Direct boot remains immediate; supervisor adopts the
+  worker-auto prompt. Direct boot remains immediate; supervisor adopts the
   running lanes. If the CLI crashes before booting a lane, supervisor sees
   the active manifest and launches it. If a scope is paused, refuses before
   manifest boot with reset/guidance; `--ignore-limit-pause` is local-only
@@ -1225,9 +1225,9 @@ carry the exact log path used for later classification.
   manual blocks in place (use `clear-limit`).
 - **`spawn-kill` / `stop`**: mark affected manifest lanes `stopped` (and
   resolve active crews for `--all`); kill using process-tree-safe logic.
-  Killing `orchestrator` sets a board-level orchestrator desired-stopped
+  Killing `worker-auto` sets a board-level worker-auto desired-stopped
   override and warns about active crews.
-- **`provisionOrchestrator`**: wrap check+boot in the shared lane lock (and
+- **`provisionWorkerAuto`**: wrap check+boot in the shared lane lock (and
   use supervisor-aware helper when installed) to remove the concurrent
   double-boot race for legacy and managed paths.
 - **Remote `/api/spawn` / `/api/launch` / relay dispatch**: every local
@@ -1260,7 +1260,7 @@ carry the exact log path used for later classification.
   names from manifests are validated; lock filenames hash the scope key, so
   arbitrary labels cannot traverse paths or collide.
 - Provider-limit bypasses are local-operator-only. Remote HTTP/relay
-  requests and orchestrator-token actions cannot pass
+  requests and worker-auto-token actions cannot pass
   `--ignore-limit-pause` or call `clear-limit`. The classifier treats run
   logs as untrusted text: bounded tail, size/line caps, no execution, and
   malformed/truncated input falls back to `unknown_crash`.
@@ -1274,7 +1274,7 @@ carry the exact log path used for later classification.
 - Cross-host sync of manifests (Phase 4) is capability-gated, schema
   validated, and never syncs runtime, env files, session caches, or secrets.
 - Audit chain records only control-plane actions (launch/respawn/stop/
-  complete/resume/adopt/clear-limit) with actor `orchestrator` and
+  complete/resume/adopt/clear-limit) with actor `worker-auto` and
   `data.by = "supervisor"` or the operator actor; high-frequency health
   observations and automatic quota pause transitions stay in the local
   supervisor journal/runtime.
@@ -1293,22 +1293,22 @@ carry the exact log path used for later classification.
 | Hard quota (402, credits/balance/billing/admin cap) | Scope `manual_block` + lane `needs_attention`; no automatic retry |
 | Permanent auth/configuration/session failure | Lane `needs_attention` with class and fresh-respawn hint where applicable; no automatic retry |
 | Transient provider/network error (408/425/5xx, overload, stream reset) | Existing bounded crash backoff/caps; class recorded/displayed |
-| Launch attempted while scope paused | Refused/deferred before intent or attempt; other scopes continue; remote/orchestrator cannot bypass; local `--ignore-limit-pause` forces one manual launch |
-| Two lanes (or orchestrator) fail on same provider window | One shared pause merged by max; shorter later reset cannot shorten it; deterministic jitter staggers retries |
+| Launch attempted while scope paused | Refused/deferred before intent or attempt; other scopes continue; remote/worker-auto cannot bypass; local `--ignore-limit-pause` forces one manual launch |
+| Two lanes (or worker-auto) fail on same provider window | One shared pause merged by max; shorter later reset cannot shorten it; deterministic jitter staggers retries |
 | Another lane hits quota while a worker is live | Live worker is not killed; its own later failure joins the pause; running work continues |
 | Budget/deadline expires during quota wait | Lane `exhausted`/`needs_attention`; no retry; pause remains for other lanes until cleared/expired |
 | Reset claim is wrong; scheduled retry still limited | Retry fails, `quotaFailures` advances; reset-less fallback takes over; fourth failure `needs_attention` |
 | Corrupt `provider-limits.json` | Quarantined with warning; treated as no pause; lanes remain bounded by counters/policy; no crash loop |
 | Clock jumps backward/forward while paused | On load, pause beyond `maxQuotaWaitMs` becomes `manual_block`; an early-expiring pause retries once and advances failure count if still limited |
-| Orchestrator hits provider usage limit | Shares scope pause and `quota_blocked`; resumes after reset without consuming `orchestratorMaxRestarts`; other-scope workers continue |
-| Orchestrator hits hard quota/auth/config failure | `needs_attention` + scope `manual_block` where applicable; no restart loop; status/doctor report |
-| Orchestrator crashes/exits with active crews | Restart with saved spec; resume session or rehydrate; catch-up includes active crews |
-| Orchestrator completes all active crews and exits | No restart; orchestrator runtime idle/stopped |
-| Orchestrator exits repeatedly (5 defaults) | Needs attention; stop restart loop; status/doctor report |
+| Worker-Auto hits provider usage limit | Shares scope pause and `quota_blocked`; resumes after reset without consuming `workerAutoMaxRestarts`; other-scope workers continue |
+| Worker-Auto hits hard quota/auth/config failure | `needs_attention` + scope `manual_block` where applicable; no restart loop; status/doctor report |
+| Worker-Auto crashes/exits with active crews | Restart with saved spec; resume session or rehydrate; catch-up includes active crews |
+| Worker-Auto completes all active crews and exits | No restart; worker-auto runtime idle/stopped |
+| Worker-Auto exits repeatedly (5 defaults) | Needs attention; stop restart loop; status/doctor report |
 | Supervisor process killed (SIGKILL) | OS service restarts it; stale lease expires/taken; live lanes adopted; pending backoff resumes; no duplicate live lanes |
 | Two supervisors started manually | Atomic lease yields one leader; other follows/waits without mutating |
 | CLI spawn races supervisor boot | Per-lane lock + run intent + live check prevents duplicate; one actor records |
-| Host reboot | OS starts service; bootId/start-time proves old pids dead; manifests reconstructed; unfinished lanes/orchestrator relaunched automatically; completed/stopped/budget lanes untouched |
+| Host reboot | OS starts service; bootId/start-time proves old pids dead; manifests reconstructed; unfinished lanes/worker-auto relaunched automatically; completed/stopped/budget lanes untouched |
 | Same pid alive after reboot (unrelated process) | Boot-id/start-time mismatch marks lane dead; supervisor never kills the unrelated pid |
 | Corrupt manifest | Quarantined + warning; other crews continue; no silent data loss |
 | Supervisor crashes between intent and pid write | Grace check via run markers; uncertain state surfaced; bounded retry after grace |
@@ -1337,7 +1337,7 @@ The implementation is done when:
    respawn it after backoff with the stored model/reasoning/env policy/cwd;
    `supervisor status` shows attempts and next retry; a non-checkpoint reply
    or manual kill stops restarts.
-2. Killing the orchestrator process while a crew is active restarts it
+2. Killing the worker-auto process while a crew is active restarts it
    (session resume where available, rehydration otherwise) with the active
    crew and token-file context; it does not restart after all crews complete.
 3. Killing the supervisor (`kill -9`) and starting it again (or service
@@ -1345,13 +1345,13 @@ The implementation is done when:
    pending respawns; a second concurrent supervisor stays follower.
 4. A simulated reboot (all recorded pids dead/stale, including a recycled
    live pid) followed by supervisor startup relaunches unfinished lanes and
-   the orchestrator; completed/stopped/budget lanes are untouched.
+   the worker-auto; completed/stopped/budget lanes are untouched.
 5. `supervisor install` installs an idempotent per-board user service on
    Linux/systemd, macOS/launchd, and Windows/Task Scheduler, with
    `status`/`uninstall`; generated artifacts are tested for paths with
    spaces and XML/shell escaping; docs explain system scope and env file.
 6. Concurrent `spawn`/`launch`/supervisor paths never boot two live lanes
-   with the same name; `provisionOrchestrator` has a single-flight lock.
+   with the same name; `provisionWorkerAuto` has a single-flight lock.
 7. `pool`/`pool-resume` keep legacy behavior with no supervisor and yield
    to a live supervisor; pool queues recover after reboot.
 8. Manifests/journals/status contain no secrets; env file handling meets
@@ -1366,7 +1366,7 @@ The implementation is done when:
     across supervisor restart and host reboot), one retry occurs after, crash
     respawn caps are untouched, and `status`/`supervisor limits`/`doctor`
     show scope, reset, reason, and next attempt.
-11. Lanes and orchestrator sharing a scope merge into one max-reset pause; a
+11. Lanes and worker-auto sharing a scope merge into one max-reset pause; a
     later shorter reset cannot shorten it; different scopes continue; live
     lanes are never killed by a pause; launch paths (supervisor, CLI
     spawn/respawn, pool, remote) refuse/defer in a paused scope, while local

@@ -9,14 +9,14 @@ export const RUN_JOURNAL_VERSION = 1;
 export const PROVIDER_LIMITS_VERSION = 1;
 
 export const MANIFEST_STATES = Object.freeze(["active", "completed", "failed", "stopped", "needs_attention"]);
-export const MANIFEST_KINDS = Object.freeze(["crew", "orchestrator", "pool", "ad-hoc"]);
+export const MANIFEST_KINDS = Object.freeze(["crew", "worker-auto", "pool", "ad-hoc"]);
 export const WORKER_DESIRED_STATES = Object.freeze(["queued", "running", "completed", "stopped"]);
 export const LANE_PHASES = Object.freeze([
   "pending", "launching", "running", "exited", "quota_blocked",
   "completed", "stopped", "exhausted", "needs_attention", "uncertain",
 ]);
 export const RUN_PHASES = Object.freeze(["intent", "spawned", "failed", "uncertain"]);
-export const RUN_KINDS = Object.freeze(["worker", "orchestrator", "pool-worker"]);
+export const RUN_KINDS = Object.freeze(["worker", "worker-auto", "pool-worker"]);
 export const PROVIDER_FAILURE_CLASSES = Object.freeze([
   "usage_limit", "quota_exhausted", "auth_error", "configuration_error",
   "session_error", "provider_transient", "unknown_crash",
@@ -27,7 +27,7 @@ export const SCOPE_STATES = Object.freeze(["auto_paused", "manual_block"]);
 export const SERVICE_SCOPES = Object.freeze(["user", "system"]);
 
 export const DEFAULT_BACKOFF_MS = Object.freeze([5000, 30000, 120000]);
-export const DEFAULT_ORCHESTRATOR_BACKOFF_MS = Object.freeze([2000, 10000, 30000, 60000, 120000]);
+export const DEFAULT_WORKER_AUTO_BACKOFF_MS = Object.freeze([2000, 10000, 30000, 60000, 120000]);
 export const DEFAULT_QUOTA_OPAQUE_BACKOFF_MS = Object.freeze([120000, 300000, 900000]);
 
 export const DEFAULT_POLICY = Object.freeze({
@@ -37,8 +37,8 @@ export const DEFAULT_POLICY = Object.freeze({
   maxTotalRespawns: 24,
   backoffMs: DEFAULT_BACKOFF_MS,
   healthyResetMs: 300000,
-  orchestratorMaxRestarts: 5,
-  orchestratorBackoffMs: DEFAULT_ORCHESTRATOR_BACKOFF_MS,
+  workerAutoMaxRestarts: 5,
+  workerAutoBackoffMs: DEFAULT_WORKER_AUTO_BACKOFF_MS,
   resumeSession: true,
   freshFallback: true,
   respectProviderLimits: true,
@@ -56,7 +56,7 @@ export const POLICY_LIMITS = Object.freeze({
   maxLaneRespawns: { min: 0, max: 1000 },
   maxTotalRespawns: { min: 0, max: 100000 },
   healthyResetMs: { min: 1000, max: 30 * 24 * 3600 * 1000 },
-  orchestratorMaxRestarts: { min: 0, max: 1000 },
+  workerAutoMaxRestarts: { min: 0, max: 1000 },
   maxQuotaWaitMs: { min: 1000, max: 30 * 24 * 3600 * 1000 },
   maxQuotaFailures: { min: 1, max: 1000 },
   quotaResumeJitterMs: { min: 0, max: 3600 * 1000 },

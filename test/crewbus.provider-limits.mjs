@@ -130,8 +130,8 @@ const cleanup = (dir) => { for (let i = 0; i < 10; i++) { try { fs.rmSync(dir, {
   check("transition: usage_limit -> quota_blocked (failures 1)", t.outcome === "quota_blocked" && t.lanePatch.phase === "quota_blocked" && t.lanePatch.quotaFailures === 1);
   check("transition: pause = reset + grace", t.pauseEvent.state === "auto_paused" && Date.parse(t.pauseEvent.pausedUntil) === expectedPause);
   check("transition: nextAttempt = pause + deterministic jitter", Date.parse(t.lanePatch.nextAttemptAt) === expectedPause + jitter && Date.parse(t.lanePatch.quotaBlockedUntil) === expectedPause);
-  const tOrch = quotaFailureTransition({ laneState: { quotaFailures: 0 }, policy, lane: "orchestrator", scope: "anthropic", failure, runId: "run-o", now: NOW_MS });
-  check("transition: orchestrator no jitter", Date.parse(tOrch.lanePatch.nextAttemptAt) === expectedPause);
+  const tOrch = quotaFailureTransition({ laneState: { quotaFailures: 0 }, policy, lane: "worker-auto", scope: "anthropic", failure, runId: "run-o", now: NOW_MS });
+  check("transition: worker-auto no jitter", Date.parse(tOrch.lanePatch.nextAttemptAt) === expectedPause);
   check("transition: failures 2 and 3 still quota_blocked", [1, 2].every((prev) => quotaFailureTransition({ laneState: { quotaFailures: prev }, policy, lane: "w1", scope: "anthropic", failure, now: NOW_MS }).outcome === "quota_blocked"));
   t = quotaFailureTransition({ laneState: { quotaFailures: 3 }, policy, lane: "w1", scope: "anthropic", failure, now: NOW_MS });
   check("transition: failure 4 hits cap -> needs_attention, still extends pause", t.outcome === "needs_attention" && t.lanePatch.phase === "needs_attention" && t.lanePatch.quotaFailures === 4 && t.lanePatch.reason === "quota_cap" && t.pauseEvent.state === "auto_paused");

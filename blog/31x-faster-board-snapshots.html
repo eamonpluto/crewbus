@@ -35,7 +35,7 @@
 <meta name="twitter:site" content="@eamonpluto">
 <meta name="twitter:creator" content="@eamonpluto">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"BlogPosting","headline":"How we made board snapshots 31x faster","description":"The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.","datePublished":"2026-12-02T12:00:00Z","dateModified":"2026-12-02T12:00:00Z","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"mainEntityOfPage":"https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html","image":"https://eamonpluto.github.io/crewbus/assets/brand/blog-31x.png","keywords":["performance","Node.js","filesystem","multi-agent coding","crewbus"],"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"11.8.0"}}
+{"@context":"https://schema.org","@type":"BlogPosting","headline":"How we made board snapshots 31x faster","description":"The /api/board endpoint was rescanning the whole board once per brief. Here is the exact filesystem fix, the 5.8s to 188ms result, and what still costs CPU.","datePublished":"2026-12-02T12:00:00Z","dateModified":"2026-12-02T12:00:00Z","inLanguage":"en","author":{"@type":"Person","name":"eamonpluto","url":"https://github.com/eamonpluto"},"publisher":{"@type":"Organization","name":"crewbus","url":"https://eamonpluto.github.io/crewbus/"},"mainEntityOfPage":"https://eamonpluto.github.io/crewbus/blog/31x-faster-board-snapshots.html","image":"https://eamonpluto.github.io/crewbus/assets/brand/blog-31x.png","keywords":["performance","Node.js","filesystem","multi-agent coding","crewbus"],"about":{"@type":"SoftwareApplication","name":"crewbus","applicationCategory":"DeveloperApplication","operatingSystem":"Linux, macOS, Windows","softwareVersion":"12.0.0"}}
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -214,7 +214,7 @@ crewbus bench-poll --agents 8 --iters 10
     <p class="meta">Filed under <a href="./">crewbus blog</a> · Performance</p>
     <nav class="post-nav" aria-label="More articles">
       <a href="claude-code-codex-opencode-one-board.html"><span>Previous</span><b>Running Claude Code, Codex, and opencode on one board</b></a>
-      <a class="next" href="shared-board-not-parent-orchestrator.html"><span>Start here</span><b>Why multi-agent coding crews need a shared board, not just a parent orchestrator</b></a>
+      <a class="next" href="shared-board-not-parent-worker-auto.html"><span>Start here</span><b>Why multi-agent coding crews need a shared board, not just a parent worker-auto</b></a>
     </nav>
   </div>
 </main>

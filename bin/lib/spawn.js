@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
 import { fail, readJson, writeJson, writeExclusiveJson, cleanBranchPrefix } from "./store.js";
-import { touchAgent, readAgent, writeAgentFile, assertMintWon, mintToken, newSalt, hashToken, agentTokenMatches, ensureOrchestrator, ORCHESTRATOR_NAME } from "./identity.js";
+import { touchAgent, readAgent, writeAgentFile, assertMintWon, mintToken, newSalt, hashToken, agentTokenMatches, ensureWorkerAuto, WORKER_AUTO_NAME } from "./identity.js";
 import { readVisible, isCheckpoint } from "./mail.js";
 import { saveTokenFile, loadTokenFile } from "./tokenfile.js";
 import { shellChildSpec, shellChildOptions } from "./kidproc.js";
@@ -52,7 +52,7 @@ export { resolveShellShot };
 // The board's single control-plane identity. spawn ensures it exists (and
 // boots it as a detached persistent coordinator when it is not already live).
 // All worker prompts pin replies to this name.
-export { ORCHESTRATOR_NAME };
+export { WORKER_AUTO_NAME };
 
 export function sandboxPresent() { // line 1017
   return !!(process.env.CONTAINER || process.env.DOCKER || process.env.CI || process.env.CREWBUS_SANDBOX);
@@ -154,7 +154,7 @@ export function scrubChildEnv(baseEnv, opts) { // line 4062
   const keepEnv = !!(opts && opts.keepEnv);
   const allow = String((opts && opts.allowEnv) || "").split(",").map((s) => String(s).trim()).filter(Boolean);
   // Identity tokens (CREWBUS_* members of SCRUB_EXACT) are ALWAYS stripped,
-  // even under --keep-env/--allow-env: an inherited orchestrator token never
+  // even under --keep-env/--allow-env: an inherited worker-auto token never
   // has legitimate use (checkToken binds tokens to names; the worker claims
   // its own identity on first send), it only enables impersonation. --keep-env
   // and --allow-env keep working for non-identity vars.
@@ -195,26 +195,26 @@ export function parseAllowEnv(raw) { // line 4078
   return String(raw).split(",").map((s) => String(s).trim()).filter(Boolean).join(",");
 }
 
-export function buildSpawnPrompt({ name, orchestrator, subject, body, replyId, rev, cwd, root, crew, workbench }) { // line 4090
+export function buildSpawnPrompt({ name, workerAuto, subject, body, replyId, rev, cwd, root, crew, workbench }) { // line 4090
   const me = String(name || "you");
-  const replyTo = String(orchestrator || ORCHESTRATOR_NAME);
+  const replyTo = String(workerAuto || WORKER_AUTO_NAME);
   const crewLines = Array.isArray(crew) ? crew.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   const wbLines = Array.isArray(workbench) ? workbench.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   return [
     `You are '${me}' on crewbus (board: ${root}).`,
     `CREWBUS_DIR and CREWBUS_AGENT ('${me}') are already set in your environment — send/inbox resolve the board automatically.`,
     ``,
-    `Brief from the board orchestrator${subject ? ` — ${subject}` : ""}:`,
+    `Brief from the board worker-auto${subject ? ` — ${subject}` : ""}:`,
     body,
     ``,
     ...(crewLines.length > 0 ? ["Crew:", ...crewLines.map((l) => `- ${l}`), ""] : []),
     ...(wbLines.length > 0 ? ["Workbench (lessons + artifacts from prior work on this board):", ...wbLines, ""] : []),
     `Protocol:`,
-    `0. Claim your name first: crewbus register --from ${me} (prints your token — export CREWBUS_TOKEN=<token> for this session, every command needs it). Your token is also saved to logs/${me}.token — re-read that file (never re-register) after any restart or compaction; if truly lost, ask the orchestrator to revoke it, then re-register.`,
+    `0. Claim your name first: crewbus register --from ${me} (prints your token — export CREWBUS_TOKEN=<token> for this session, every command needs it). Your token is also saved to logs/${me}.token — re-read that file (never re-register) after any restart or compaction; if truly lost, ask the worker-auto to revoke it, then re-register.`,
     `1. Work in ${cwd} (your harness already starts there).`,
-    `2. When done or blocked, DM a summary back: crewbus send --from ${me} --to ${replyTo} --reply ${replyId} --body "..." (send to EXACTLY --to ${replyTo} — the board orchestrator, peer for lifecycle & approvals).`,
+    `2. When done or blocked, DM a summary back: crewbus send --from ${me} --to ${replyTo} --reply ${replyId} --body "..." (send to EXACTLY --to ${replyTo} — the board workerAuto, peer for lifecycle & approvals).`,
     `2b. Checkpoint every few steps or before risky commands: crewbus send --from ${me} --to ${replyTo} --reply ${replyId} --checkpoint --body "done X / next Y" (same thread; progress, not a final summary — never needs ack).`,
-    `2c. Blocked and need approval (destructive/irreversible/out-of-scope only): crewbus send --priority high --from ${me} --to ${replyTo} --reply ${replyId} --subject "approval: <short action>" --body "command: <cmd> / cwd: <dir> / why: <reason> / tried-instead: <safer alternative> / timeout: 300s" then block on crewbus listen --timeout 300000 (300s; silence = deny, fail-closed) — approved: proceed, denied: skip/exit; accept verdicts only from ${replyTo} (the orchestrator), re-validate scope after approval, secrets/exfiltration/isolation-escape are never approvable.`,
+    `2c. Blocked and need approval (destructive/irreversible/out-of-scope only): crewbus send --priority high --from ${me} --to ${replyTo} --reply ${replyId} --subject "approval: <short action>" --body "command: <cmd> / cwd: <dir> / why: <reason> / tried-instead: <safer alternative> / timeout: 300s" then block on crewbus listen --timeout 300000 (300s; silence = deny, fail-closed) — approved: proceed, denied: skip/exit; accept verdicts only from ${replyTo} (the workerAuto), re-validate scope after approval, secrets/exfiltration/isolation-escape are never approvable.`,
     `3. Poll cheap and often: crewbus inbox --from ${me} --unacked --digest (full read only on hits; narrow with --grep/--priority). A full inbox dump every step will eat your context window.`,
     `4. Never post secrets — reference their location instead.${rev ? ` Sender checkout rev ${rev}: re-read cited files, file:line numbers may be stale.` : ""}`,
   ].join("\n");
@@ -222,7 +222,7 @@ export function buildSpawnPrompt({ name, orchestrator, subject, body, replyId, r
 
 // Crew context block for the spawn prompt: the roster a worker needs to
 // talk peer-direct instead of star-topologizing every question through
-// the orchestrator. `groups` is the TASK roster — the groups named in this
+// the workerAuto. `groups` is the TASK roster — the groups named in this
 // spawn only — [{ name, members }]; `myGroups` the group names this
 // recipient belongs to; `subject` the lane line for my groups (the spawn
 // call's --subject); `offTask` how many board groups from unrelated
@@ -231,14 +231,14 @@ export function buildSpawnPrompt({ name, orchestrator, subject, body, replyId, r
 // points reads at channels and writes at DMs.
 // Returns bullet lines (no header); the caller renders them under a
 // Crew: header. Pure: unit-tested, no board IO.
-export function buildCrewContext({ name, orchestrator, subject, groups, myGroups, offTask }) {
+export function buildCrewContext({ name, workerAuto, subject, groups, myGroups, offTask }) {
   const all = (groups || []).filter((g) => g && g.name);
   const mineSet = new Set(myGroups || []);
   const mine = all.filter((g) => mineSet.has(g.name));
   const others = all.filter((g) => !mineSet.has(g.name));
   const lane = subject && String(subject).trim() ? String(subject).trim() : "the brief above";
   const me = String(name || "you");
-  const orch = orchestrator !== undefined ? String(orchestrator) : ORCHESTRATOR_NAME;
+  const orch = workerAuto !== undefined ? String(workerAuto) : WORKER_AUTO_NAME;
   const off = Math.max(0, Number(offTask) || 0);
   const offNoun = (n) => `${n} other group${n === 1 ? "" : "s"}`;
   const showMembers = (members) => {
@@ -260,25 +260,25 @@ export function buildCrewContext({ name, orchestrator, subject, groups, myGroups
     out.push(off > 0 ? `${offNoun(off)} exist on this board (crewbus group list to discover).` : `discover who else is on this board with: crewbus agents (plus crewbus group list once groups exist).`);
   }
   out.push(`coordinate directly with the group that owns a thing: crewbus send --from ${me} --to-group <group> --subject "..." --body "..." (reaches every member; keep peers in the loop directly).`);
-  out.push(`read context freely: crewbus channel tail grp-<group> (a group's briefs + progress, reads need no token). Posting to a board channel is orchestrator-only — write everything via DMs.`);
+  out.push(`read context freely: crewbus channel tail grp-<group> (a group's briefs + progress, reads need no token). Posting to a board channel is worker-auto-only — write everything via DMs.`);
   out.push(`boot habit: crewbus agents + crewbus group list once, so you know who else is here. Broadcast one hello once you claimed your name (--to-group <group> when you have one, else a DM per sibling) so peers know you exist before they need you.`);
   return out;
 }
 
-// Orchestrator prompt: the board's persistent peer agent for lifecycle and
+// Worker-Auto prompt: the board's persistent peer agent for lifecycle and
 // approvals. It keeps the crew alive, helps resolve approvals and verdicts,
 // verifies, and reports — without doing the workers' tasks. `workers` is [{ name, id, harness }];
 // `batch` the batch id ("" when solo). Pure: unit-tested, no board IO — the
 // caller boots it via bootWorker (prompt override) and stamps the log file.
-export function buildOrchestratorPrompt({ name, subject, body, batch, workers, crew, cwd, root, auto, workbench, budgetTokens, budgetMinutes, managed = false, crewId, crewIds }) {
-  const me = String(name || ORCHESTRATOR_NAME);
+export function buildWorkerAutoPrompt({ name, subject, body, batch, workers, crew, cwd, root, auto, workbench, budgetTokens, budgetMinutes, managed = false, crewId, crewIds }) {
+  const me = String(name || WORKER_AUTO_NAME);
   const ws = Array.isArray(workers) ? workers.filter((w) => w && w.name) : [];
   const crewLines = Array.isArray(crew) ? crew.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   const wbLines = Array.isArray(workbench) ? workbench.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   const today = new Date().toISOString().slice(0, 10);
   const managedIds = Array.from(new Set([].concat(crewId ? [crewId] : [], Array.isArray(crewIds) ? crewIds : []).filter(Boolean)));
   return [
-    `You are '${me}' on crewbus (board: ${root}) — the board orchestrator${batch ? ` (batch ${batch})` : ""}.`,
+    `You are '${me}' on crewbus (board: ${root}) — the board worker-auto${batch ? ` (batch ${batch})` : ""}.`,
     `You are part of this crew and a peer to the workers: your lane is keeping workers alive, helping resolve approvals and verdicts, verifying, and reporting — not doing the workers' tasks.`,
     ``,
     `Mission${subject ? ` — ${subject}` : ""}:`,
@@ -289,7 +289,7 @@ export function buildOrchestratorPrompt({ name, subject, body, batch, workers, c
     ...(wbLines.length > 0 ? ["Workbench (lessons + artifacts from prior work on this board):", ...wbLines, ""] : []),
     `Your identity: token saved at logs/${me}.token — read it into CREWBUS_TOKEN at the top of each shell that sends (PowerShell: \$env:CREWBUS_TOKEN = Get-Content .crewbus/logs/${me}.token). All sends run as --from ${me}. Never re-register over your own name — re-read the token file after any restart or compaction.`,
     ...(budgetTokens !== undefined || budgetMinutes !== undefined
-      ? [`Budget mandate:${budgetTokens !== undefined ? ` ~${budgetTokens} est. tokens total${budgetMinutes !== undefined ? " and" : ""}` : ""}${budgetMinutes !== undefined ? ` ${budgetMinutes} wall-clock minutes total` : ""} — coordinate within it: batch your polls (listen --timeout 120000), digest-read first, and post the aggregate on the board BEFORE the budget runs out (a budgeted orchestrator gets reaped at the cap).`, ``]
+      ? [`Budget mandate:${budgetTokens !== undefined ? ` ~${budgetTokens} est. tokens total${budgetMinutes !== undefined ? " and" : ""}` : ""}${budgetMinutes !== undefined ? ` ${budgetMinutes} wall-clock minutes total` : ""} — coordinate within it: batch your polls (listen --timeout 120000), digest-read first, and post the aggregate on the board BEFORE the budget runs out (a budgeted worker-auto gets reaped at the cap).`, ``]
       : []),
     ``,
     `Jobs, in order:`,
@@ -306,7 +306,7 @@ export function buildOrchestratorPrompt({ name, subject, body, batch, workers, c
     ``,
     `Never: change the workers' mission text (the mission above is the user's brief — pass it through verbatim), redo workers' work yourself, paste secrets (reference file paths), or micro-manage strategy. Peer-coordination belongs to the peers; your lane is keeping the crew healthy, helping resolve verdicts/approvals, and watching the clock.`,
     ...(managed
-      ? [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left). Then for EACH finished active crew run: crewbus supervisor complete --from orchestrator --crew <id> --summary "<one-line outcome>"${managedIds.length ? ` (current id(s): ${managedIds.join(", ")})` : ""}. Only after every crew you own is marked complete may you exit; exiting while active crews remain unmarked is treated as a crash and the supervisor will restart you. If the board is stalled with nothing spawnable, post the aggregate with the stall reason, mark the affected crew complete with that reason, and exit.`]
+      ? [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left). Then for EACH finished active crew run: crewbus supervisor complete --from worker-auto --crew <id> --summary "<one-line outcome>"${managedIds.length ? ` (current id(s): ${managedIds.join(", ")})` : ""}. Only after every crew you own is marked complete may you exit; exiting while active crews remain unmarked is treated as a crash and the supervisor will restart you. If the board is stalled with nothing spawnable, post the aggregate with the stall reason, mark the affected crew complete with that reason, and exit.`]
       : [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left), then you may exit. If the board is stalled with nothing spawnable, post the aggregate with the stall reason and exit.`]),
     ``,
     `Protocol:`,
@@ -316,30 +316,30 @@ export function buildOrchestratorPrompt({ name, subject, body, batch, workers, c
 }
 
 
-// Ensure the board orchestrator exists, boot it as a detached persistent
+// Ensure the board worker-auto exists, boot it as a detached persistent
 // coordinator when it is not already live, then transfer crew ownership
-// (workers' spawnedBy -> orchestrator). A live orchestrator is reused, never
+// (workers' spawnedBy -> workerAuto). A live worker-auto is reused, never
 // duplicated: briefs land in the same lane by name.
 // opts: { d, spawnOpts, subject, body, rev, logDir, workers, batch,
 //         crew, workbench, auto, budgetTokens, budgetMinutes }
-// Returns { action: "created"|"reused"|"skipped", reason?, orchestratorName,
+// Returns { action: "created"|"reused"|"skipped", reason?, workerAutoName,
 //           pid?, logPath?, promptPath?, token?, transferred?, stoodDown? }.
 // `token` is returned only when the identity was minted by this call.
-export function provisionOrchestrator(d, opts) {
-  const orchestratorName = ORCHESTRATOR_NAME;
+export function provisionWorkerAuto(d, opts) {
+  const workerAutoName = WORKER_AUTO_NAME;
   const o = opts || {};
-  const ident = ensureOrchestrator(d);
+  const ident = ensureWorkerAuto(d);
   if (!ident) {
-    return { action: "skipped", reason: "could not mint the board orchestrator", orchestratorName };
+    return { action: "skipped", reason: "could not mint the board worker-auto", workerAutoName };
   }
   const token = ident.created ? ident.token : undefined;
-  const rec = readAgent(d, orchestratorName);
+  const rec = readAgent(d, workerAutoName);
   // Standing = pid alive AND not stale (reboot + OS pid reuse: an unrelated
   // process recycled the pid — see isPidStale; stale disqualifies reuse).
   const standing = rec && typeof rec.spawnedPid === "number" && pidAlive(rec.spawnedPid) && !isPidStale(rec.spawnedPid, rec.spawnedAt);
-  const coordToken = loadTokenFile(d.root, orchestratorName) || ident.token;
+  const coordToken = loadTokenFile(d.root, workerAutoName) || ident.token;
   if (!standing && !coordToken) {
-    return { action: "skipped", reason: `orchestrator lane has no live coordinator and no token file`, orchestratorName };
+    return { action: "skipped", reason: `worker-auto lane has no live coordinator and no token file`, workerAutoName };
   }
   let booted = null;
   if (!standing) {
@@ -353,10 +353,10 @@ export function provisionOrchestrator(d, opts) {
         quotaScope: o.quotaScope,
       } : undefined);
       booted = bootWorker(d, o.spawnOpts, {
-        to: orchestratorName, id: o.batch || "orchestrator", from: orchestratorName, orchestrator: orchestratorName, subject: o.subject,
+        to: workerAutoName, id: o.batch || "worker-auto", from: workerAutoName, workerAuto: workerAutoName, subject: o.subject,
         body: o.body, rev: o.rev, logDir: o.logDir, crew: o.crew,
-        workbench: o.workbench, prompt: buildOrchestratorPrompt({
-          name: orchestratorName, subject: o.subject, body: o.body,
+        workbench: o.workbench, prompt: buildWorkerAutoPrompt({
+          name: workerAutoName, subject: o.subject, body: o.body,
           batch: o.batch, workers: o.workers, crew: o.crew,
           cwd: (o.spawnOpts && o.spawnOpts.cwd) || process.cwd(),
           root: d.root, auto: !!o.auto, workbench: o.workbench,
@@ -370,23 +370,23 @@ export function provisionOrchestrator(d, opts) {
     } catch (e) {
       const detail = String((e && (e.message || e)) || e).slice(0, 160);
       if (ident.created) {
-        try { touchAgent(d, orchestratorName, { lastDir: (o.spawnOpts && o.spawnOpts.cwd) || undefined }); } catch {}
-        return { action: "created", reason: `orchestrator boot failed (${detail}) — lane minted; token at logs/${orchestratorName}.token`, orchestratorName, token };
+        try { touchAgent(d, workerAutoName, { lastDir: (o.spawnOpts && o.spawnOpts.cwd) || undefined }); } catch {}
+        return { action: "created", reason: `worker-auto boot failed (${detail}) — lane minted; token at logs/${workerAutoName}.token`, workerAutoName, token };
       }
-      return { action: "skipped", reason: `orchestrator boot failed (${detail})`, orchestratorName };
+      return { action: "skipped", reason: `worker-auto boot failed (${detail})`, workerAutoName };
     }
   }
-  try { touchAgent(d, orchestratorName, { lastDir: (o.spawnOpts && o.spawnOpts.cwd) || undefined }); } catch {}
-  // Crew ownership: workers belong to the orchestrator (audit keeps the
+  try { touchAgent(d, workerAutoName, { lastDir: (o.spawnOpts && o.spawnOpts.cwd) || undefined }); } catch {}
+  // Crew ownership: workers belong to the worker-auto (audit keeps the
   // original actor in the chain record).
   let transferred = 0;
   for (const w of (Array.isArray(o.workers) ? o.workers : [])) {
     if (!w || !w.name) continue;
-    try { touchAgent(d, w.name, { spawnedBy: orchestratorName }); transferred += 1; } catch {}
+    try { touchAgent(d, w.name, { spawnedBy: workerAutoName }); transferred += 1; } catch {}
   }
   return {
     action: standing ? "reused" : (booted ? "created" : "skipped"),
-    orchestratorName,
+    workerAutoName,
     pid: booted ? booted.pid : (rec && rec.spawnedPid),
     logPath: booted ? booted.logPath : undefined,
     promptPath: booted ? booted.promptPath : undefined,
@@ -925,7 +925,7 @@ export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTu
   return { ...t, args: [...t.args, ...flag] };
 }
 
-export function buildRespawnBrief({ name, attempt, origPromptPath, briefId, harnessSessionId, harness, orchestrator, extraBody }) { // respawn slice 2
+export function buildRespawnBrief({ name, attempt, origPromptPath, briefId, harnessSessionId, harness, workerAuto, extraBody }) { // respawn slice 2
   // --fresh respawn (opencode with no captured id) boots fresh;
   // the wording must not claim "prior context intact" when there is none.
   const resumed = !harnessSessionId && harness === "opencode"
@@ -938,10 +938,10 @@ export function buildRespawnBrief({ name, attempt, origPromptPath, briefId, harn
     `Then read your inbox: crewbus inbox --from ${name} (catch up on anything sent while you were down).`,
     `Then read your checkpoints: crewbus thread --id ${briefId} (latest checkpoint is your resume point — do not redo its "done" steps).`,
     `Continue the brief; do not redo completed steps — check files/worktree state first.`,
-    `When done or blocked, DM a summary back: crewbus send --from ${name} --to ${orchestrator} --reply ${briefId} --body "..." (same thread as the original brief).`,
+    `When done or blocked, DM a summary back: crewbus send --from ${name} --to ${workerAuto} --reply ${briefId} --body "..." (same thread as the original brief).`,
     `Same approval protocol as your original brief: send --priority high --subject "approval: ..." then listen --timeout 300000 (300s, silence = deny, fail-closed).`,
   ];
-  if (extraBody && String(extraBody).trim()) lines.push("", "Additional instructions from the orchestrator:", String(extraBody).trim());
+  if (extraBody && String(extraBody).trim()) lines.push("", "Additional instructions from the workerAuto:", String(extraBody).trim());
   return lines.join("\n");
 }
 
@@ -1501,7 +1501,7 @@ function envNameList(v) {
 }
 
 function managedBootHeader(kind, { name, at, briefId, harness, promptPath, attempt, meta }) {
-  const bits = [`# crewbus ${kind} ${name} at ${at} brief ${briefId || "orchestrator"} harness ${harness || "opencode"} prompt ${promptPath}`];
+  const bits = [`# crewbus ${kind} ${name} at ${at} brief ${briefId || "worker-auto"} harness ${harness || "opencode"} prompt ${promptPath}`];
   if (attempt !== undefined) bits.push(`attempt ${attempt}`);
   if (meta && meta.runId) bits.push(`run ${meta.runId}`);
   if (meta && meta.crewId) bits.push(`crew ${meta.crewId}`);
@@ -1571,12 +1571,12 @@ function snapshotExtraFields(spawnOpts, opts, meta) {
   return out;
 }
 
-export function bootWorker(d, spawnOpts, { to, id, from, orchestrator, subject, body, rev, logDir, budgetTokens, budgetMinutes, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, sessionId, crew, workbench, prompt, launchMeta }) { // line 4338
+export function bootWorker(d, spawnOpts, { to, id, from, workerAuto, subject, body, rev, logDir, budgetTokens, budgetMinutes, deadlineAt, spawnedWorktree, spawnedBranch, spawnedLifetime, sessionId, crew, workbench, prompt, launchMeta }) { // line 4338
   const { cwd, root } = spawnOpts;
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  // Prompt override: the orchestrator passes its own prompt
-  // (buildOrchestratorPrompt); everything else uses the worker template.
-  const finalPrompt = (typeof prompt === "string" && prompt.trim()) ? prompt : buildSpawnPrompt({ name: to, orchestrator, subject, body, replyId: id, rev, cwd, root, crew, workbench });
+  // Prompt override: the worker-auto passes its own prompt
+  // (buildWorkerAutoPrompt); everything else uses the worker template.
+  const finalPrompt = (typeof prompt === "string" && prompt.trim()) ? prompt : buildSpawnPrompt({ name: to, workerAuto, subject, body, replyId: id, rev, cwd, root, crew, workbench });
   const promptPath = path.join(logDir, `${to}-${stamp}.prompt.md`);
     fs.writeFileSync(promptPath, finalPrompt + "\n");
     const logPath = path.join(logDir, `${to}-${stamp}.log`);
@@ -1673,7 +1673,7 @@ export function bootRespawnedWorker(d, spawnOpts, { to, briefId, from, sessionId
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const catchup = buildRespawnBrief({
     name: to, attempt, origPromptPath, briefId,
-    harnessSessionId: sessionId, harness, orchestrator: from, extraBody,
+    harnessSessionId: sessionId, harness, workerAuto: from, extraBody,
   });
   const promptPath = path.join(logDir, `${to}-${stamp}.respawn.md`);
   fs.writeFileSync(promptPath, catchup + "\n");

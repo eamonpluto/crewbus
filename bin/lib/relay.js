@@ -40,7 +40,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import https from "node:https";
 import { readJson, writeJson, listJson, getFlag, cleanWebName, gitRevForBoard, MAX_BODY_CHARS, MAX_FWD_DEPTH, webErr } from "./store.js";
-import { readAgent, agentTokenMatches, mintToken, newSalt, hashToken, timingSafeEqualStr, writeAgentFile, isBoardFrozen, defaultRoleForNew, authorizeThrow, authorizeCheck, touchAgent, ensureOrchestrator, ORCHESTRATOR_NAME } from "./identity.js";
+import { readAgent, agentTokenMatches, mintToken, newSalt, hashToken, timingSafeEqualStr, writeAgentFile, isBoardFrozen, defaultRoleForNew, authorizeThrow, authorizeCheck, touchAgent, ensureWorkerAuto, WORKER_AUTO_NAME } from "./identity.js";
 import { httpJson } from "./sync.js";
 import { killWorkers, pidAlive, bootWorker, parseAllowEnv, isPidStale, parseModelList, parseReasoningList, modelForIndex, reasoningForIndex, modelListErrors, reasoningListErrors, reasoningTargetError } from "./spawn.js";
 import { expandGroups, heuristicSenderType } from "./groups.js";
@@ -134,11 +134,11 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   };
   const rawFrom = cleanStr(a.from);
   if (!rawFrom || !rawFrom.trim()) throw webErr(400, "missing from (requester name)");
-  // Remote control-plane actions run as the relay board's single orchestrator.
+  // Remote control-plane actions run as the relay board's single workerAuto.
   // The relay secret (or a device credential with launch:spawn) is the auth
   // boundary; `from` is kept only as audit metadata by the route.
-  ensureOrchestrator(d);
-  const from = ORCHESTRATOR_NAME;
+  ensureWorkerAuto(d);
+  const from = WORKER_AUTO_NAME;
   // Recipients: to (string|array) + to_group + count/prefix, same as CLI.
   const toParts = [];
   if (a.to !== undefined && a.to !== null) {
@@ -265,7 +265,7 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   if (auto && !(a.iUnderstandDanger === true || a.i_understand_danger === true)) throw webErr(400, "--auto remotely needs iUnderstandDanger:true plus an isolated relay (see docs/ISOLATION.md)");
 
   // Phase 1b: relay spawn honors the same matrix as CLI spawn (worker/auditor
-  // refused; restricted --to-group needs orchestrator/member). Throwing twin so
+  // refused; restricted --to-group needs worker-auto/member). Throwing twin so
   // a denial is a 403, never a process exit.
   authorizeThrow(d, from, "spawn", {
     toGroups: String(a.to_group === undefined || a.to_group === null ? "" : a.to_group).split(",").map((s) => String(s).trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "-").slice(0, 40)).filter(Boolean),
@@ -278,7 +278,7 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   const spawnOpts = { harness, cmd, model, models, reasoning, reasonings, auto, maxTurns, allowTools, cwd, root: d.root, prompt: null, keepEnv: a.keepEnv === true, allowEnv: parseAllowEnv(a.allowEnv) };
   const senderType = (() => {
     const t = a.senderType !== undefined ? String(a.senderType).toLowerCase() : (a.sender_type !== undefined ? String(a.sender_type).toLowerCase() : undefined);
-    if (t !== undefined && !["human", "orchestrator", "peer"].includes(t)) throw webErr(400, "senderType must be human|orchestrator|peer");
+    if (t !== undefined && !["human", "worker-auto", "peer"].includes(t)) throw webErr(400, "senderType must be human|worker-auto|peer");
     return t || heuristicSenderType(d, from);
   })();
   const fwd = (() => {

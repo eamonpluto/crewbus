@@ -26,7 +26,7 @@ const check = (label, cond) => {
   if (!cond) failures++;
 };
 
-import { buildSpawnPrompt, buildOrchestratorPrompt, buildCrewContext, provisionOrchestrator, killWorkers, ORCHESTRATOR_NAME } from "../bin/lib/spawn.js";
+import { buildSpawnPrompt, buildWorkerAutoPrompt, buildCrewContext, provisionWorkerAuto, killWorkers, WORKER_AUTO_NAME } from "../bin/lib/spawn.js";
 import { ensureBoard } from "../bin/lib/store.js";
 import { loadTokenFile } from "../bin/lib/tokenfile.js";
 
@@ -37,20 +37,20 @@ const rootUnit = path.join(cwdUnit, ".crewbus");
 // Unit: worker prompt pinning
 // ---------------------------------------------------------------------------
 const pBoard = buildSpawnPrompt({
-  name: "sec-1", orchestrator: ORCHESTRATOR_NAME, body: "mission text",
+  name: "sec-1", workerAuto: WORKER_AUTO_NAME, body: "mission text",
   replyId: "msg-1", cwd: cwdUnit, root: rootUnit,
 });
-check("spawn prompt: pins --to orchestrator", pBoard.includes("crewbus send --from sec-1 --to orchestrator --reply msg-1"));
-check("spawn prompt: names the board orchestrator", pBoard.includes("the board orchestrator, peer for lifecycle & approvals"));
+check("spawn prompt: pins --to worker-auto", pBoard.includes("crewbus send --from sec-1 --to worker-auto --reply msg-1"));
+check("spawn prompt: names the board worker-auto", pBoard.includes("the board workerAuto, peer for lifecycle & approvals"));
 check("spawn prompt: no boss/lead language", !/boss|\blead\b/i.test(pBoard));
-check("spawn prompt: verdicts name the orchestrator", pBoard.includes("only from orchestrator") && pBoard.includes("--subject \"approval:"));
-check("spawn prompt: checkpoints to orchestrator", pBoard.includes("--to orchestrator --reply msg-1 --checkpoint"));
+check("spawn prompt: verdicts name the worker-auto", pBoard.includes("only from worker-auto") && pBoard.includes("--subject \"approval:"));
+check("spawn prompt: checkpoints to worker-auto", pBoard.includes("--to worker-auto --reply msg-1 --checkpoint"));
 
 // ---------------------------------------------------------------------------
-// Unit: orchestrator prompt
+// Unit: worker-auto prompt
 // ---------------------------------------------------------------------------
-const cOrch = buildOrchestratorPrompt({
-  name: ORCHESTRATOR_NAME, subject: "scope", body: "THE MISSION TEXT",
+const cOrch = buildWorkerAutoPrompt({
+  name: WORKER_AUTO_NAME, subject: "scope", body: "THE MISSION TEXT",
   batch: "batch-77", cwd: cwdUnit, root: rootUnit, auto: true,
   workers: [
     { name: "sec-1", id: "msg-11", harness: "opencode" },
@@ -58,19 +58,19 @@ const cOrch = buildOrchestratorPrompt({
   ],
   crew: ["your group(s): crew (sec-1, sec-2) — your lane: scope."],
 });
-check("orchestrator prompt: identity", cOrch.includes("the board orchestrator (batch batch-77)"));
-check("orchestrator prompt: mission carried verbatim", cOrch.includes("THE MISSION TEXT"));
-check("orchestrator prompt: worker roster with brief ids", cOrch.includes("- sec-1: brief msg-11 [opencode]") && cOrch.includes("- sec-2: brief msg-12 [claude]"));
-check("orchestrator prompt: token-file convention", cOrch.includes("logs/orchestrator.token") && cOrch.includes("Never re-register"));
-check("orchestrator prompt: poll loop guidance", cOrch.includes("listen --from orchestrator --timeout 120000") && cOrch.includes("sleep 60 + inbox --digest"));
-check("orchestrator prompt: respawn chase", cOrch.includes("spawn-status --all") && cOrch.includes("respawn --from orchestrator --to <name>") && cOrch.includes("--fresh"));
-check("orchestrator prompt: verdict lane fail-closed", cOrch.includes('"approval:"') && cOrch.includes("fail-closed") && cOrch.includes("NEVER approvable"));
-check("orchestrator prompt: no boss escalation lane", !/boss/i.test(cOrch) && !/--to boss/.test(cOrch));
-check("orchestrator prompt: aggregate posts on the board", cOrch.includes("post the aggregate on the board"));
-check("orchestrator prompt: needs-by + overdue discipline", cOrch.includes("stamp --needs-by") && cOrch.includes("[OVERDUE]"));
-check("orchestrator prompt: never does the workers' work", cOrch.includes("Never: change the workers' mission text") && cOrch.includes("redo workers' work"));
+check("worker-auto prompt: identity", cOrch.includes("the board worker-auto (batch batch-77)"));
+check("worker-auto prompt: mission carried verbatim", cOrch.includes("THE MISSION TEXT"));
+check("worker-auto prompt: worker roster with brief ids", cOrch.includes("- sec-1: brief msg-11 [opencode]") && cOrch.includes("- sec-2: brief msg-12 [claude]"));
+check("worker-auto prompt: token-file convention", cOrch.includes("logs/worker-auto.token") && cOrch.includes("Never re-register"));
+check("worker-auto prompt: poll loop guidance", cOrch.includes("listen --from worker-auto --timeout 120000") && cOrch.includes("sleep 60 + inbox --digest"));
+check("worker-auto prompt: respawn chase", cOrch.includes("spawn-status --all") && cOrch.includes("respawn --from worker-auto --to <name>") && cOrch.includes("--fresh"));
+check("worker-auto prompt: verdict lane fail-closed", cOrch.includes('"approval:"') && cOrch.includes("fail-closed") && cOrch.includes("NEVER approvable"));
+check("worker-auto prompt: no boss escalation lane", !/boss/i.test(cOrch) && !/--to boss/.test(cOrch));
+check("worker-auto prompt: aggregate posts on the board", cOrch.includes("post the aggregate on the board"));
+check("worker-auto prompt: needs-by + overdue discipline", cOrch.includes("stamp --needs-by") && cOrch.includes("[OVERDUE]"));
+check("worker-auto prompt: never does the workers' work", cOrch.includes("Never: change the workers' mission text") && cOrch.includes("redo workers' work"));
 
-const cc = buildCrewContext({ name: "sec-1", orchestrator: ORCHESTRATOR_NAME, offTask: 0 });
+const cc = buildCrewContext({ name: "sec-1", workerAuto: WORKER_AUTO_NAME, offTask: 0 });
 check("crew context: coordinates directly with owning group", cc.join(" ").includes("coordinate directly with the group that owns a thing"));
 
 // ---------------------------------------------------------------------------
@@ -80,7 +80,7 @@ const dirUnit = fs.mkdtempSync(path.join(os.tmpdir(), "cb-orchprov-"));
 const dUnit = ensureBoard(path.join(dirUnit, ".crewbus"));
 const logDirUnit = path.join(dUnit.root, "logs");
 
-const prov = provisionOrchestrator(dUnit, {
+const prov = provisionWorkerAuto(dUnit, {
   spawnOpts: { harness: "opencode", root: dUnit.root, cwd: dirUnit },
   subject: "", body: "PROVISION MISSION",
   workers: [
@@ -89,42 +89,42 @@ const prov = provisionOrchestrator(dUnit, {
   ],
   batch: "batch-prov", logDir: logDirUnit, auto: false,
 });
-check("provision: creates the orchestrator lane", prov.action === "created" && prov.orchestratorName === ORCHESTRATOR_NAME);
+check("provision: creates the worker-auto lane", prov.action === "created" && prov.workerAutoName === WORKER_AUTO_NAME);
 check("provision: token minted once", typeof prov.token === "string" && /^abt-[0-9a-f]+$/.test(prov.token));
 check("provision: pid recorded", typeof prov.pid === "number" && prov.pid > 0);
 check("provision: worker ownership transferred", prov.transferred === 2);
 
-const orchDocU = JSON.parse(fs.readFileSync(path.join(dUnit.agents, "orchestrator.json"), "utf8"));
-check("provision: role forced to orchestrator", orchDocU.role === "orchestrator");
-check("provision: token file persisted", loadTokenFile(dUnit.root, "orchestrator") === prov.token);
+const orchDocU = JSON.parse(fs.readFileSync(path.join(dUnit.agents, "worker-auto.json"), "utf8"));
+check("provision: role forced to worker-auto", orchDocU.role === "worker-auto");
+check("provision: token file persisted", loadTokenFile(dUnit.root, "worker-auto") === prov.token);
 for (const w of ["pw-1", "pw-2"]) {
   const doc = JSON.parse(fs.readFileSync(path.join(dUnit.agents, `${w}.json`), "utf8"));
-  check(`provision: ${w} spawnedBy orchestrator`, doc.spawnedBy === "orchestrator");
+  check(`provision: ${w} spawnedBy worker-auto`, doc.spawnedBy === "worker-auto");
 }
-const orchFileU = fs.readdirSync(logDirUnit).find((f) => f.startsWith("orchestrator-") && f.endsWith(".prompt.md"));
-check("provision: orchestrator prompt file written", !!orchFileU && fs.readFileSync(path.join(logDirUnit, orchFileU), "utf8").includes("PROVISION MISSION"));
+const orchFileU = fs.readdirSync(logDirUnit).find((f) => f.startsWith("worker-auto-") && f.endsWith(".prompt.md"));
+check("provision: worker-auto prompt file written", !!orchFileU && fs.readFileSync(path.join(logDirUnit, orchFileU), "utf8").includes("PROVISION MISSION"));
 
-const prov2 = provisionOrchestrator(dUnit, {
+const prov2 = provisionWorkerAuto(dUnit, {
   spawnOpts: { harness: "opencode", root: dUnit.root, cwd: dirUnit },
   subject: "", body: "PROVISION MISSION 2",
   workers: [{ name: "pw-3", id: "msg-z3", harness: "opencode" }], batch: "batch-prov2", logDir: logDirUnit, auto: false,
 });
-check("provision: second burst reuses the standing orchestrator", prov2.action === "reused" && prov2.token === undefined);
+check("provision: second burst reuses the standing worker-auto", prov2.action === "reused" && prov2.token === undefined);
 check("provision: reused burst still transfers ownership", prov2.transferred === 1);
-const orchDocU2 = JSON.parse(fs.readFileSync(path.join(dUnit.agents, "orchestrator.json"), "utf8"));
-check("provision: token untouched on reuse", loadTokenFile(dUnit.root, "orchestrator") === prov.token && orchDocU2.tokenHash === orchDocU.tokenHash);
+const orchDocU2 = JSON.parse(fs.readFileSync(path.join(dUnit.agents, "worker-auto.json"), "utf8"));
+check("provision: token untouched on reuse", loadTokenFile(dUnit.root, "worker-auto") === prov.token && orchDocU2.tokenHash === orchDocU.tokenHash);
 
-// Revive: empty roster still ensures/boots the orchestrator (spawn --count 0).
+// Revive: empty roster still ensures/boots the worker-auto (spawn --count 0).
 const dirRevive = fs.mkdtempSync(path.join(os.tmpdir(), "cb-orchrevive-"));
 const dRevive = ensureBoard(path.join(dirRevive, ".crewbus"));
-const provRevive = provisionOrchestrator(dRevive, {
+const provRevive = provisionWorkerAuto(dRevive, {
   spawnOpts: { harness: "opencode", root: dRevive.root, cwd: dirRevive },
   subject: "revive", body: "REVIVE MISSION", workers: [], batch: undefined, logDir: path.join(dRevive.root, "logs"),
 });
-check("revive: empty roster creates + boots the orchestrator", provRevive.action === "created" && provRevive.pid > 0);
+check("revive: empty roster creates + boots the worker-auto", provRevive.action === "created" && provRevive.pid > 0);
 check("revive: nothing to transfer", provRevive.transferred === 0);
-const orchFileR = fs.readdirSync(path.join(dRevive.root, "logs")).find((f) => f.startsWith("orchestrator-") && f.endsWith(".prompt.md"));
-check("revive: orchestrator prompt carries the mission text", !!orchFileR && fs.readFileSync(path.join(dRevive.root, "logs", orchFileR), "utf8").includes("REVIVE MISSION"));
+const orchFileR = fs.readdirSync(path.join(dRevive.root, "logs")).find((f) => f.startsWith("worker-auto-") && f.endsWith(".prompt.md"));
+check("revive: worker-auto prompt carries the mission text", !!orchFileR && fs.readFileSync(path.join(dRevive.root, "logs", orchFileR), "utf8").includes("REVIVE MISSION"));
 
 // ---------------------------------------------------------------------------
 // CLI E2E (stub opencode)
@@ -147,54 +147,54 @@ const leadRes = (() => {
 })();
 check("e2e: --lead is refused", !leadRes.ok && /--lead is not supported/.test(leadRes.out));
 
-const out = run2(["spawn", "--count", "2", "--prefix", "sec", "--harness", "opencode", "--auto", "--i-understand-danger", "--body", "orchestrator e2e: claim, one-line ack DM to orchestrator, exit"]);
+const out = run2(["spawn", "--count", "2", "--prefix", "sec", "--harness", "opencode", "--auto", "--i-understand-danger", "--body", "worker-auto e2e: claim, one-line ack DM to workerAuto, exit"]);
 check("e2e: live spawn pins workers reported", out.includes("spawned sec-1") && out.includes("spawned sec-2"));
-const mintedLine = /orchestrator provisioned: lane 'orchestrator' .*pid (\d+)/.exec(out);
-check("e2e: orchestrator provisioned + pid in output", !!mintedLine && Number(mintedLine[1]) > 0);
+const mintedLine = /worker-auto provisioned: lane 'worker-auto' .*pid (\d+)/.exec(out);
+check("e2e: worker-auto provisioned + pid in output", !!mintedLine && Number(mintedLine[1]) > 0);
 check("e2e: token surfaced once", /token abt-[0-9a-f]+/.test(out));
 
-const orchTokFile = loadTokenFile(boardE2E, "orchestrator");
+const orchTokFile = loadTokenFile(boardE2E, "worker-auto");
 check("e2e: token file on disk matches output", !!orchTokFile && /^abt-[0-9a-f]+$/.test(orchTokFile));
-const orchDoc = JSON.parse(fs.readFileSync(path.join(boardE2E, "agents", "orchestrator.json"), "utf8"));
-check("e2e: orchestrator doc role = orchestrator", orchDoc.role === "orchestrator");
+const orchDoc = JSON.parse(fs.readFileSync(path.join(boardE2E, "agents", "worker-auto.json"), "utf8"));
+check("e2e: worker-auto doc role = worker-auto", orchDoc.role === "worker-auto");
 const sec1 = JSON.parse(fs.readFileSync(path.join(boardE2E, "agents", "sec-1.json"), "utf8"));
-check("e2e: worker ownership transferred", sec1.spawnedBy === "orchestrator");
+check("e2e: worker ownership transferred", sec1.spawnedBy === "worker-auto");
 
 const logsDir = path.join(boardE2E, "logs");
 const wPrompt = fs.readdirSync(logsDir).find((f) => f.startsWith("sec-1-") && f.endsWith(".prompt.md"));
-check("e2e: worker prompt pins --to orchestrator", fs.readFileSync(path.join(logsDir, wPrompt), "utf8").includes("--to orchestrator"));
-const cPrompt = fs.readdirSync(logsDir).find((f) => f.startsWith("orchestrator-") && f.endsWith(".prompt.md"));
-check("e2e: orchestrator prompt written", fs.readFileSync(path.join(logsDir, cPrompt), "utf8").includes("the board orchestrator"));
+check("e2e: worker prompt pins --to worker-auto", fs.readFileSync(path.join(logsDir, wPrompt), "utf8").includes("--to worker-auto"));
+const cPrompt = fs.readdirSync(logsDir).find((f) => f.startsWith("worker-auto-") && f.endsWith(".prompt.md"));
+check("e2e: worker-auto prompt written", fs.readFileSync(path.join(logsDir, cPrompt), "utf8").includes("the board worker-auto"));
 
 const out2 = run2(["spawn", "--count", "1", "--prefix", "sec3", "--harness", "opencode", "--auto", "--i-understand-danger", "--body", "second burst for the same lane"]);
-check("e2e: second burst reuses the orchestrator", out2.includes("orchestrator reused") && out2.includes("crew transferred"));
+check("e2e: second burst reuses the worker-auto", out2.includes("worker-auto reused") && out2.includes("crew transferred"));
 
 const gRevTo = (() => { try { run2(["spawn", "--count", "0", "--to", "wx", "--body", "m"]); return { ok: true, out: "" }; } catch (e) { return { ok: false, out: String((e && e.stderr) || "") }; } })();
-check("revive: --count 0 refuses worker operands", !gRevTo.ok && /revives ONLY the orchestrator/.test(gRevTo.out));
+check("revive: --count 0 refuses worker operands", !gRevTo.ok && /revives ONLY the worker-auto/.test(gRevTo.out));
 const gRevNeg = (() => { try { run2(["spawn", "--count", "-1", "--body", "m"]); return { ok: true, out: "" }; } catch (e) { return { ok: false, out: String((e && e.stderr) || "") }; } })();
 check("revive: negative --count still refuses", !gRevNeg.ok && /--count must be >= 0/.test(gRevNeg.out));
-const dryRevive = run2(["spawn", "--count", "0", "--dry-run", "--body", "REVIVE THE ORCHESTRATOR AFTER THE REBOOT"]);
-check("revive: dry-run preview mentions no workers", dryRevive.includes("orchestrator-revive:") && dryRevive.includes("0 workers") && !dryRevive.includes("would spawn "));
-check("revive: dry-run preview notes the standing orchestrator", dryRevive.includes("reused, not duplicated"));
+const dryRevive = run2(["spawn", "--count", "0", "--dry-run", "--body", "REVIVE THE WORKER_AUTO AFTER THE REBOOT"]);
+check("revive: dry-run preview mentions no workers", dryRevive.includes("worker-auto-revive:") && dryRevive.includes("0 workers") && !dryRevive.includes("would spawn "));
+check("revive: dry-run preview notes the standing worker-auto", dryRevive.includes("reused, not duplicated"));
 
 const preWorkers = fs.readdirSync(path.join(boardE2E, "agents")).filter((f) => f.startsWith("sec")).length;
-const outRevive = run2(["spawn", "--count", "0", "--body", "revive: the orchestrator died after a reboot; re-read your crew and come back"]);
+const outRevive = run2(["spawn", "--count", "0", "--body", "revive: the worker-auto died after a reboot; re-read your crew and come back"]);
 check("revive: live run boots no worker pids", !/\bspawned \w+\b/.test(outRevive));
-check("revive: live run provisions or reuses the orchestrator", outRevive.includes("orchestrator provisioned") || outRevive.includes("orchestrator reused"));
+check("revive: live run provisions or reuses the worker-auto", outRevive.includes("worker-auto provisioned") || outRevive.includes("worker-auto reused"));
 const postWorkers = fs.readdirSync(path.join(boardE2E, "agents")).filter((f) => /^sec/.test(f)).length;
 check("revive: no new worker lanes created", postWorkers === preWorkers);
 
 let killOut = "";
 try {
-  killOut = run2(["spawn-kill", "--from", "orchestrator", "--token", orchTokFile, "--all"]);
+  killOut = run2(["spawn-kill", "--from", "worker-auto", "--token", orchTokFile, "--all"]);
 } catch (e) {
   killOut = String((e && e.stdout) || e.message || e);
 }
 check("e2e: cleanup kills recorded", killOut.includes("killed") || killOut.includes("exited"));
 
 // Unit-board cleanup: kill the stubs we booted.
-try { await killWorkers(dUnit, ["pw-1", "pw-2", "pw-3", "orchestrator"]); } catch {}
-try { await killWorkers(dRevive, ["orchestrator"]); } catch {}
+try { await killWorkers(dUnit, ["pw-1", "pw-2", "pw-3", "worker-auto"]); } catch {}
+try { await killWorkers(dRevive, ["worker-auto"]); } catch {}
 fs.rmSync(dirE2E, { recursive: true, force: true });
 fs.rmSync(dirUnit, { recursive: true, force: true });
 fs.rmSync(dirRevive, { recursive: true, force: true });

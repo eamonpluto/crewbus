@@ -1,23 +1,23 @@
 {
-  "contract": "crewbus orchestrator resilience and supervisor",
+  "contract": "crewbus worker-auto resilience and supervisor",
   "version": 1,
   "status": "v1",
   "note": "Durable manifests, local runtime, provider failure classification, and local-only provider pauses. No secrets or env values in any shape below.",
   "manifest": {
     "version": 1,
     "states": ["active", "completed", "failed", "stopped", "needs_attention"],
-    "kinds": ["crew", "orchestrator", "pool", "ad-hoc"],
+    "kinds": ["crew", "worker-auto", "pool", "ad-hoc"],
     "workerDesired": ["queued", "running", "completed", "stopped"],
     "required": ["version", "id", "kind", "state", "createdAt", "workers"],
     "policyKeys": [
       "managed", "autoRespawn", "maxLaneRespawns", "maxTotalRespawns",
-      "backoffMs", "healthyResetMs", "orchestratorMaxRestarts",
-      "orchestratorBackoffMs", "resumeSession", "freshFallback",
+      "backoffMs", "healthyResetMs", "workerAutoMaxRestarts",
+      "workerAutoBackoffMs", "resumeSession", "freshFallback",
       "respectProviderLimits", "quotaAutoResume", "maxQuotaWaitMs",
       "maxQuotaFailures", "quotaOpaqueBackoffMs", "quotaResumeJitterMs",
       "quotaResetGraceMs"
     ],
-    "orchestratorSpec": {
+    "workerAutoSpec": {
       "fields": ["harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "keepEnv", "allowEnv", "budgetTokens", "budgetMinutes", "deadlineAt", "lifetime", "cmd"],
       "nullable": true
     },
@@ -39,7 +39,7 @@
   },
   "runJournal": {
     "phases": ["intent", "spawned", "failed", "uncertain"],
-    "kinds": ["worker", "orchestrator", "pool-worker"],
+    "kinds": ["worker", "worker-auto", "pool-worker"],
     "required": ["runId", "crewId", "lane", "phase", "requestedAt"]
   },
   "providerFailure": {
@@ -63,7 +63,7 @@
     }
   },
   "status": {
-    "topLevel": ["board", "supervisor", "providerLimits", "orchestrator", "crews", "totals", "warnings"],
+    "topLevel": ["board", "supervisor", "providerLimits", "worker-auto", "crews", "totals", "warnings"],
     "supervisorFields": ["installed", "scope", "serviceId", "running", "leader", "epoch", "lease", "lastReconcileAt", "intervalMs"],
     "totalsFields": ["activeCrews", "runningWorkers", "quotaBlocked", "needsAttention"]
   },

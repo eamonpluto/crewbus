@@ -10,5 +10,5 @@
 
 - Minted on first claim; stored in `agents/<name>.json` as salted SHA-256 hashes.
 - Plaintext printed once at minting; never written to disk or synced across relays.
-- Commands: `crewbus register --from <name>`, `crewbus token rotate --from <name>`, `crewbus token revoke --from orchestrator --target <name>`.
+- Commands: `crewbus register --from <name>`, `crewbus token rotate --from <name>`, `crewbus token revoke --from worker-auto --target <name>`.
 - Post-compaction recovery: `crewbus recover [--session <id>]` recovers identity bindings without registering dummy accounts.

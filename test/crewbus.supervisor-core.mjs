@@ -99,7 +99,7 @@ try {
   // 6. CLI smoke: clear-limit refuses --from
   let refused = false;
   try {
-    execFileSync(process.execPath, [bin, "supervisor", "clear-limit", "--board", tmp, "--scope", "anthropic:default", "--from", "orchestrator"], { stdio: "pipe" });
+    execFileSync(process.execPath, [bin, "supervisor", "clear-limit", "--board", tmp, "--scope", "anthropic:default", "--from", "worker-auto"], { stdio: "pipe" });
   } catch {
     refused = true;
   }

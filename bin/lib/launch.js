@@ -388,28 +388,28 @@ export function validateLaunchPlan(raw) {
   for (const e of reasoningListErrors(reasonings)) errors.push(e);
   const reasoning = reasonings.length > 0 ? reasonings.join(",") : undefined;
 
-  // The orchestrator lane is one process, so it takes one model (not a list).
-  const orchestratorModelRaw = r.orchestratorModel;
-  let orchestratorModel;
-  if (orchestratorModelRaw !== undefined && orchestratorModelRaw !== null && String(orchestratorModelRaw).trim() !== "") {
-    orchestratorModel = String(orchestratorModelRaw).trim();
-    if (orchestratorModel.includes(",")) errors.push("orchestratorModel takes one model (not a comma list)");
-    if (orchestratorModel.length > MODEL_NAME_MAX) errors.push(`orchestrator model name too long (max ${MODEL_NAME_MAX} chars)`);
+  // The worker-auto lane is one process, so it takes one model (not a list).
+  const workerAutoModelRaw = r.workerAutoModel;
+  let workerAutoModel;
+  if (workerAutoModelRaw !== undefined && workerAutoModelRaw !== null && String(workerAutoModelRaw).trim() !== "") {
+    workerAutoModel = String(workerAutoModelRaw).trim();
+    if (workerAutoModel.includes(",")) errors.push("workerAutoModel takes one model (not a comma list)");
+    if (workerAutoModel.length > MODEL_NAME_MAX) errors.push(`worker-auto model name too long (max ${MODEL_NAME_MAX} chars)`);
   }
-  const orchestratorReasoningRaw = r.orchestratorReasoning;
-  let orchestratorReasoning;
-  if (orchestratorReasoningRaw !== undefined && orchestratorReasoningRaw !== null && String(orchestratorReasoningRaw).trim() !== "") {
-    orchestratorReasoning = String(orchestratorReasoningRaw).trim();
-    if (orchestratorReasoning.includes(",")) errors.push("orchestratorReasoning takes one reasoning level (not a comma list)");
-    if (orchestratorReasoning.length > REASONING_NAME_MAX) errors.push(`orchestrator reasoning level too long (max ${REASONING_NAME_MAX} chars)`);
+  const workerAutoReasoningRaw = r.workerAutoReasoning;
+  let workerAutoReasoning;
+  if (workerAutoReasoningRaw !== undefined && workerAutoReasoningRaw !== null && String(workerAutoReasoningRaw).trim() !== "") {
+    workerAutoReasoning = String(workerAutoReasoningRaw).trim();
+    if (workerAutoReasoning.includes(",")) errors.push("workerAutoReasoning takes one reasoning level (not a comma list)");
+    if (workerAutoReasoning.length > REASONING_NAME_MAX) errors.push(`worker-auto reasoning level too long (max ${REASONING_NAME_MAX} chars)`);
   }
 
   const workerCount = r.to !== undefined
     ? Math.max(1, String(r.to).split(",").map((s) => s.trim()).filter(Boolean).length)
     : (Number.isInteger(count) && count > 0 ? count : 1);
-  const coordReasoning = orchestratorReasoning !== undefined ? orchestratorReasoning : reasoningForIndex(reasonings, 0);
+  const coordReasoning = workerAutoReasoning !== undefined ? workerAutoReasoning : reasoningForIndex(reasonings, 0);
   const coordHarness = harnesses[0] || "opencode";
-  const coordModel = orchestratorModel !== undefined ? orchestratorModel : modelForIndex(models, 0);
+  const coordModel = workerAutoModel !== undefined ? workerAutoModel : modelForIndex(models, 0);
   for (let i = 0; i < workerCount; i++) {
     const h = harnesses.length > 0 ? harnesses[i % harnesses.length] : "opencode";
     const msg = reasoningTargetError(h, reasoningForIndex(reasonings, i), modelForIndex(models, i));
@@ -421,7 +421,7 @@ export function validateLaunchPlan(raw) {
   const plan = {
     harness, harnesses: harnesses.length > 0 ? harnesses : ["opencode"],
     model, models, reasoning, reasonings,
-    orchestratorModel, orchestratorReasoning,
+    workerAutoModel, workerAutoReasoning,
     body, count: Number.isInteger(count) && count > 0 ? count : 1,
     prefix: r.prefix === undefined ? undefined : String(r.prefix),
     to: r.to === undefined ? undefined : String(r.to),

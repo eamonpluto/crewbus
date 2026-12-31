@@ -13,7 +13,7 @@ import {
   createManifest,
   ensureRuntime,
   updateLane,
-  updateOrchestratorLane,
+  updateWorkerAutoLane,
   setManifestState,
   loadManifests,
   writeRunIntent,
@@ -41,7 +41,7 @@ export async function checkProviderLimitGate(d, spec = {}, opts = {}) {
       scope,
       pause: null,
       bypassed: false,
-      reason: "ignore-limit-pause is local-operator-only and rejected for remote/orchestrator callers",
+      reason: "ignore-limit-pause is local-operator-only and rejected for remote/worker-auto callers",
     };
   }
 
@@ -90,7 +90,7 @@ export async function bootManagedLane(d, opts = {}) {
   const spec = opts.spec || {};
   const kind = opts.kind || "worker";
   const scope = spec.quotaScope || resolveQuotaScope(spec);
-  const lockScope = kind === "orchestrator" ? "orchestrator" : `lane:${crewId || "adhoc"}:${lane}`;
+  const lockScope = kind === "worker-auto" ? "worker-auto" : `lane:${crewId || "adhoc"}:${lane}`;
 
   const gate = await checkProviderLimitGate(d, { ...spec, quotaScope: scope }, {
     now,
@@ -138,8 +138,8 @@ export async function bootManagedLane(d, opts = {}) {
         sessionId: res.sessionId || null,
         finishedAt: nowIso(now),
       });
-      if (kind === "orchestrator") {
-        updateOrchestratorLane(d, {
+      if (kind === "worker-auto") {
+        updateWorkerAutoLane(d, {
           phase: "running",
           pid: res.pid || null,
           hostId,
@@ -179,7 +179,7 @@ export function recordSpawnManifest(d, opts = {}) {
     state: opts.state || "active",
     subject: opts.subject || null,
     mission: opts.mission || null,
-    orchestrator: opts.orchestrator || null,
+    workerAuto: opts.workerAuto || null,
     workers: Array.isArray(opts.workers) ? opts.workers.map((w) => ({
       ...w,
       quotaScope: w.quotaScope || resolveQuotaScope(w),
@@ -196,15 +196,15 @@ export function markStoppedForKill(d, opts = {}) {
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
   const updated = [];
 
-  if (opts.orchestrator) {
-    updateOrchestratorLane(d, {
+  if (opts.workerAuto) {
+    updateWorkerAutoLane(d, {
       phase: "stopped",
       desiredStopped: true,
       stoppedAt: nowIso(now),
       pid: null,
     });
-    appendJournal(d, { at: nowIso(now), type: "orchestrator_stopped", reason, ok: true });
-    updated.push({ kind: "orchestrator", state: "stopped" });
+    appendJournal(d, { at: nowIso(now), type: "worker_auto_stopped", reason, ok: true });
+    updated.push({ kind: "worker-auto", state: "stopped" });
   }
 
   if (opts.all) {

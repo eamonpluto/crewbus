@@ -1,5 +1,5 @@
 // Deterministic supervisor reconciler (R1.3).
-// Drives worker, orchestrator, and pool lifecycles from durable manifests,
+// Drives worker, workerAuto, and pool lifecycles from durable manifests,
 // runtime state, run intents, and shared provider-limit pauses.
 
 import fs from "node:fs";
@@ -13,20 +13,20 @@ import {
 import {
   loadManifests,
   readRuntime,
-  readOrchestratorRuntime,
+  readWorkerAutoRuntime,
   updateManifest,
   updateLane,
-  updateOrchestratorLane,
+  updateWorkerAutoLane,
   ensureRuntime,
-  ensureOrchestratorRuntime,
+  ensureWorkerAutoRuntime,
   getUnresolvedRunIntents,
   writeRunIntent,
   finishRun,
   readRun,
   supervisorJournalPath,
   supervisorServicePath,
-  deriveOrchestratorDesired,
-  orchestratorBudgetExhausted,
+  deriveWorkerAutoDesired,
+  workerAutoBudgetExhausted,
   activeManagedManifests,
 } from "./crew-store.js";
 import {
@@ -56,8 +56,8 @@ import {
 import { getHostId, currentBootId, newRunId } from "./host.js";
 import { planReconcile } from "./supervisor-plan.js";
 import {
-  buildOrchestratorRehydrationPrompt,
-  buildOrchestratorCatchupBrief,
+  buildWorkerAutoRehydrationPrompt,
+  buildWorkerAutoCatchupBrief,
   buildWorkerRehydrationPrompt,
 } from "./supervisor-prompts.js";
 
@@ -176,7 +176,7 @@ function observeBoardLanes(d, manifests, runtimes, nowMs) {
     }
   }
   const orchRt = runtimes.__orchestrator__ || {};
-  snapshots.__orchestrator__ = orchRt && orchRt.pid ? laneObservation(bd, { id: "__orchestrator__", kind: "orchestrator" }, "orchestrator", orchRt, nowMs) : { live: false, pid: null };
+  snapshots.__orchestrator__ = orchRt && orchRt.pid ? laneObservation(bd, { id: "__orchestrator__", kind: "worker-auto" }, "worker-auto", orchRt, nowMs) : { live: false, pid: null };
   return snapshots;
 }
 
@@ -399,20 +399,20 @@ async function executeWorkerAction(d, action, ctx, result) {
   });
 }
 
-async function executeOrchestratorAction(d, action, ctx, result) {
-  await withDirLock(d, "orchestrator", async () => {
+async function executeWorkerAutoAction(d, action, ctx, result) {
+  await withDirLock(d, "worker-auto", async () => {
     if (!checkLease(d, ctx.leaseOwner)) {
       result.leaseLost = true;
       return;
     }
-    const orchRt = readOrchestratorRuntime(d) || ensureOrchestratorRuntime(d);
-    if (action.type === "stop_orchestrator") {
+    const orchRt = readWorkerAutoRuntime(d) || ensureWorkerAutoRuntime(d);
+    if (action.type === "stop_worker_auto") {
       if (orchRt.pid) {
         await killLaneProcess(orchRt.pid);
       }
-      updateOrchestratorLane(d, { phase: "stopped", pid: null, stoppedAt: nowIso(ctx.now) });
-      appendJournal(d, { at: nowIso(ctx.now), type: "orchestrator_stopped", reason: action.reason || "desired_false", ok: true });
-      result.actions.push({ type: "stop_orchestrator", ok: true });
+      updateWorkerAutoLane(d, { phase: "stopped", pid: null, stoppedAt: nowIso(ctx.now) });
+      appendJournal(d, { at: nowIso(ctx.now), type: "worker_auto_stopped", reason: action.reason || "desired_false", ok: true });
+      result.actions.push({ type: "stop_worker_auto", ok: true });
       return;
     }
 
@@ -423,17 +423,17 @@ async function executeOrchestratorAction(d, action, ctx, result) {
     const bootId = currentBootId();
     const limits = listProviderLimits(d, { now: ctx.now });
 
-    const bootFn = typeof ctx.bootOrchestrator === "function" ? ctx.bootOrchestrator : null;
+    const bootFn = typeof ctx.bootWorkerAuto === "function" ? ctx.bootWorkerAuto : null;
     if (!bootFn) {
-      const err = defaultBootResultError("bootOrchestrator not configured");
-      appendJournal(d, { at: nowIso(ctx.now), type: "orchestrator_boot_skipped", runId, reason: err.error, ok: false });
+      const err = defaultBootResultError("bootWorkerAuto not configured");
+      appendJournal(d, { at: nowIso(ctx.now), type: "worker_auto_boot_skipped", runId, reason: err.error, ok: false });
       result.actions.push({ type: action.type, runId, ok: false, error: err.error });
       return;
     }
 
-    const resume = action.type === "respawn_orchestrator" && Boolean(orchRt.sessionId);
+    const resume = action.type === "respawn_worker_auto" && Boolean(orchRt.sessionId);
     const prompt = resume
-      ? buildOrchestratorCatchupBrief({
+      ? buildWorkerAutoCatchupBrief({
           crews: activeCrews,
           lanes: [],
           providerLimits: limits,
@@ -441,7 +441,7 @@ async function executeOrchestratorAction(d, action, ctx, result) {
           cwd: ctx.cwd || process.cwd(),
           supervisorActive: true,
         })
-      : buildOrchestratorRehydrationPrompt({
+      : buildWorkerAutoRehydrationPrompt({
           crews: activeCrews,
           lanes: [],
           pendingApprovals: [],
@@ -453,12 +453,12 @@ async function executeOrchestratorAction(d, action, ctx, result) {
 
     writeRunIntent(d, {
       runId,
-      kind: "orchestrator",
+      kind: "worker-auto",
       crewId: null,
-      lane: "orchestrator",
+      lane: "worker-auto",
       hostId,
       bootId,
-      logPath: path.join(d, "logs", "orchestrator.log"),
+      logPath: path.join(d, "logs", "worker-auto.log"),
       phase: "intent",
       createdAt: nowIso(ctx.now),
     });
@@ -479,7 +479,7 @@ async function executeOrchestratorAction(d, action, ctx, result) {
 
     if (bootRes && bootRes.ok) {
       finishRun(d, runId, { phase: "spawned", pid: bootRes.pid || null, hostId, bootId, finishedAt: nowIso(ctx.now) });
-      updateOrchestratorLane(d, {
+      updateWorkerAutoLane(d, {
         phase: "running",
         pid: bootRes.pid || null,
         hostId,
@@ -490,19 +490,19 @@ async function executeOrchestratorAction(d, action, ctx, result) {
         lastAttemptAt: nowIso(ctx.now),
         lastError: null,
       });
-      appendJournal(d, { at: nowIso(ctx.now), type: "orchestrator_spawned", runId, pid: bootRes.pid || null, ok: true });
+      appendJournal(d, { at: nowIso(ctx.now), type: "worker_auto_spawned", runId, pid: bootRes.pid || null, ok: true });
       result.actions.push({ type: action.type, runId, pid: bootRes.pid || null, ok: true });
     } else {
-      const errMsg = (bootRes && bootRes.error) || "orchestrator boot failed";
+      const errMsg = (bootRes && bootRes.error) || "worker-auto boot failed";
       finishRun(d, runId, { phase: "failed", error: errMsg, finishedAt: nowIso(ctx.now) });
-      updateOrchestratorLane(d, {
+      updateWorkerAutoLane(d, {
         phase: "backoff",
         lastRunId: runId,
         attempts: (orchRt.attempts || 0) + 1,
         lastAttemptAt: nowIso(ctx.now),
         lastError: String(errMsg).slice(0, 240),
       });
-      appendJournal(d, { at: nowIso(ctx.now), type: "orchestrator_boot_failed", runId, reason: errMsg, ok: false });
+      appendJournal(d, { at: nowIso(ctx.now), type: "worker_auto_boot_failed", runId, reason: errMsg, ok: false });
       result.actions.push({ type: action.type, runId, ok: false, error: errMsg });
     }
   });
@@ -536,7 +536,7 @@ export async function reconcileOnce(d, ctx = {}) {
   for (const m of manifests) {
     runtimes[m.id] = (readRuntime(d, m.id) && readRuntime(d, m.id).runtime) || ensureRuntime(d, m);
   }
-  runtimes.__orchestrator__ = readOrchestratorRuntime(d) || ensureOrchestratorRuntime(d);
+  runtimes.__orchestrator__ = readWorkerAutoRuntime(d) || ensureWorkerAutoRuntime(d);
 
   const unresolvedRuns = getUnresolvedRunIntents(d);
   const snapshots = observeBoardLanes(d, manifests, runtimes, now);
@@ -613,8 +613,8 @@ export async function reconcileOnce(d, ctx = {}) {
     }
   }
 
-  if (plan.orchestratorAction && checkLease(d, leaseOwner)) {
-    await executeOrchestratorAction(d, plan.orchestratorAction, execCtx, result);
+  if (plan.workerAutoAction && checkLease(d, leaseOwner)) {
+    await executeWorkerAutoAction(d, plan.workerAutoAction, execCtx, result);
     if (result.leaseLost) {
       result.ok = false;
       return result;
@@ -671,7 +671,7 @@ export function writeStatus(d, opts = {}) {
   const manifests = loaded.manifests || [];
   const lease = readLease(d);
   const liveLease = leaseIsLive(d, { now });
-  const orchRt = readOrchestratorRuntime(d) || {};
+  const orchRt = readWorkerAutoRuntime(d) || {};
   const service = safeReadJson(supervisorServicePath(d));
   const limits = listProviderLimits(d, { now });
 
@@ -701,7 +701,7 @@ export function writeStatus(d, opts = {}) {
     };
   });
 
-  const orchDesired = deriveOrchestratorDesired({ manifests, orchestratorRuntime: orchRt, now });
+  const orchDesired = deriveWorkerAutoDesired({ manifests, workerAutoRuntime: orchRt, now });
   return {
     version: SUPERVISOR_CONTRACT_VERSION,
     at: nowIso(now),
@@ -710,10 +710,10 @@ export function writeStatus(d, opts = {}) {
       live: liveLease,
       owner: lease || null,
     },
-    orchestrator: {
+    workerAuto: {
       desired: orchDesired.desired,
       reason: orchDesired.reason,
-      budgetExhausted: orchestratorBudgetExhausted(orchRt),
+      budgetExhausted: workerAutoBudgetExhausted(orchRt),
       phase: orchRt.phase || "unknown",
       pid: orchRt.pid || null,
       attempts: orchRt.attempts || 0,

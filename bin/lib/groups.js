@@ -338,5 +338,5 @@ export function findFirstVerifiedReply(d, items) {
 }
 
 export function heuristicSenderType(d, from) { // line 1188
-  return String(from || "") === "orchestrator" ? "orchestrator" : "peer";
+  return String(from || "") === "worker-auto" ? "worker-auto" : "peer";
 }

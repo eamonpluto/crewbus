@@ -2,7 +2,7 @@
 // deterministic supervisor's fresh restarts. No board IO, no secrets, no raw
 // provider transcripts or failure messages. Node >= 18, zero-dependency.
 
-import { ORCHESTRATOR_NAME } from "./identity.js";
+import { WORKER_AUTO_NAME } from "./identity.js";
 import { sanitizeProviderMessage } from "./provider-errors.js";
 
 const MAX_CREWS = 12;
@@ -136,22 +136,22 @@ function supervisorRules() {
     "- Provider pauses are supervisor-owned: `crewbus supervisor limits` lists active scopes and reset/fallback times. A lane in `quota_blocked` is waiting for a provider reset, not dead — do not respawn or spawn lanes against a paused scope and do not try to bypass waits. Different provider scopes are unaffected.",
     "- Supervise work in `crewbus supervisor status`: triage, approvals, verification, and reporting remain yours. Keep polling inbox and checkpoints.",
     "- If a lane is sticky `needs_attention` (auth/config/session/hard-quota/cap), surface it to the operator; do not silently discard session context.",
-    "- When a crew is finished (all lanes have final reports or a deliberate stand-down), mark it complete for every crew id before exiting: `crewbus supervisor complete --from orchestrator --crew <id> --summary \"...\"`.",
+    "- When a crew is finished (all lanes have final reports or a deliberate stand-down), mark it complete for every crew id before exiting: `crewbus supervisor complete --from worker-auto --crew <id> --summary \"...\"`.",
     "- Exiting while active managed crews remain without marking them complete is treated as a crash and the supervisor will restart you. When no active orchestrated crews remain, exiting is final and you will not be restarted.",
   ];
 }
 
 function completionLines(crewIds) {
   const ids = Array.isArray(crewIds) ? crewIds.filter(Boolean) : [];
-  if (ids.length === 0) return ["Completion command (use the crew id from status): `crewbus supervisor complete --from orchestrator --crew <id> --summary \"...\"`"];
-  return ids.slice(0, MAX_CREWS).map((id) => `Complete when finished: crewbus supervisor complete --from orchestrator --crew ${clip(id, 128)} --summary "..."`);
+  if (ids.length === 0) return ["Completion command (use the crew id from status): `crewbus supervisor complete --from worker-auto --crew <id> --summary \"...\"`"];
+  return ids.slice(0, MAX_CREWS).map((id) => `Complete when finished: crewbus supervisor complete --from worker-auto --crew ${clip(id, 128)} --summary "..."`);
 }
 
 function renderPrompt({
   mode, name, crews, lanes, pendingApprovals, providerLimits, cwd, root,
   supervisorActive, tokenFile, crewId, crewIds, reason, attempt, now,
 }) {
-  const me = String(name || ORCHESTRATOR_NAME);
+  const me = String(name || WORKER_AUTO_NAME);
   const nowMs = typeof now === "number" ? now : (now ? Date.parse(now) : Date.now());
   const activeCrews = (Array.isArray(crews) ? crews : []).filter((c) => c && (c.state === undefined || c.state === "active"));
   const ids = Array.isArray(crewIds) && crewIds.length
@@ -162,7 +162,7 @@ function renderPrompt({
   if (mode === "catchup") {
     lines.push(`Supervisor catch-up for '${me}' on crewbus (board: ${root || "(board root unknown)"}) — your prior session is being resumed after ${clip(reason || "an exit or restart", 100)}${attempt ? ` (attempt ${Number(attempt) || 1})` : ""}.`);
   } else {
-    lines.push(`You are '${me}' on crewbus (board: ${root || "(board root unknown)"}) — the board orchestrator, restarted fresh by the supervisor after ${clip(reason || "a crash, reboot, or lost session", 100)}${attempt ? ` (attempt ${Number(attempt) || 1})` : ""}.`);
+    lines.push(`You are '${me}' on crewbus (board: ${root || "(board root unknown)"}) — the board workerAuto, restarted fresh by the supervisor after ${clip(reason || "a crash, reboot, or lost session", 100)}${attempt ? ` (attempt ${Number(attempt) || 1})` : ""}.`);
   }
   lines.push(`Your identity: token saved at ${tokenPath} — read it into CREWBUS_TOKEN at the top of each shell that sends (PowerShell: $env:CREWBUS_TOKEN = Get-Content ${tokenPath}). All sends run as --from ${me}. Never re-register over your own name.`);
   lines.push(`Working directory: ${clip(cwd || "(inherited cwd)", 400)}. Supervisor: ${supervisorActive === false ? "not currently reporting a live lease — inspect status and warn the operator" : "active (lease held)"}. Current time: ${new Date(nowMs).toISOString()}.`);
@@ -203,11 +203,11 @@ function renderPrompt({
   return text.length > MAX_PROMPT ? text.slice(0, MAX_PROMPT - 1) + "…" : text;
 }
 
-export function buildOrchestratorRehydrationPrompt(opts = {}) {
+export function buildWorkerAutoRehydrationPrompt(opts = {}) {
   return renderPrompt({ ...opts, mode: "fresh" });
 }
 
-export function buildOrchestratorCatchupBrief(opts = {}) {
+export function buildWorkerAutoCatchupBrief(opts = {}) {
   return renderPrompt({ ...opts, mode: "catchup" });
 }
 
@@ -215,7 +215,7 @@ export function buildWorkerRehydrationPrompt({ manifest, worker, checkpoints, ro
   const m = manifest || {};
   const w = worker || {};
   const me = String(w.name || "worker");
-  const orch = ORCHESTRATOR_NAME;
+  const orch = WORKER_AUTO_NAME;
   const replyId = w.briefId || w.id || "(brief id unknown — see crewbus supervisor status)";
   const crewId = m.id || "(crew id unknown)";
   const mission = m.mission || {};

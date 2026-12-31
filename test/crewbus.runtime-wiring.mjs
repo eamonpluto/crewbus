@@ -63,9 +63,9 @@ function httpGet(base, p) {
 
 try {
   run(["init", "--board", board]);
-  const leadReg = run(["orchestrator", "init"]);
+  const leadReg = run(["worker-auto", "init"]);
   leadTok = ((leadReg.match(/token (abt-[0-9a-f]+)/) || [])[1]) || "";
-  check("setup: orchestrator token minted", !!leadTok);
+  check("setup: worker-auto token minted", !!leadTok);
 
   // Slow opencode worker stays alive long enough to inspect (instant-exit
   // opencode is too fast to catch via /api/board).
@@ -99,7 +99,7 @@ try {
   check(`harness: no exception (${String((e && e.message) || e).slice(0, 160)})`, false);
 } finally {
   try {
-    if (spawned) run(["spawn-kill", "--from", "orchestrator", "--token", leadTok, "--to", workerName]);
+    if (spawned) run(["spawn-kill", "--from", "worker-auto", "--token", leadTok, "--to", workerName]);
   } catch {}
   try { if (web) web.kill(); } catch {}
   try { fs.rmSync(board, { recursive: true, force: true }); } catch {}

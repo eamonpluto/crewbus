@@ -557,7 +557,7 @@ export function quotaFailureTransition(input = {}) {
   const hasFutureReset = Number.isFinite(resetMs) && resetMs > now + 1000;
   const tooFar = hasFutureReset && (resetMs - now) > maxWaitMs;
   const hardQuota = cls === "quota_exhausted";
-  const isOrchestrator = lane === "orchestrator";
+  const isWorkerAuto = lane === "worker-auto";
   const lastFailure = {
     at,
     lane,
@@ -634,7 +634,7 @@ export function quotaFailureTransition(input = {}) {
   // Jitter is computed against the reported reset (or pseudo reset time for
   // opaque waits) so it is deterministic for a given failure.
   const jitterBasis = effectiveResetIso || new Date(newPauseUntilMs).toISOString();
-  const jitter = isOrchestrator ? 0 : deterministicJitter(scope, lane, jitterBasis, jitterMax);
+  const jitter = isWorkerAuto ? 0 : deterministicJitter(scope, lane, jitterBasis, jitterMax);
   const nextAttemptMs = mergedUntilMs + jitter;
   const pauseEvent = {
     scope,

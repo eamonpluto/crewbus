@@ -515,7 +515,7 @@ function createWatcher({ directory, push, logWarn }) {
       if (agent) {
         const lines = [
           `crewbus: context refreshed after compaction. You are '${agent}' on board ${root}${proven ? " (identity cross-checked)" : ""}.`,
-          `Token: read ${path.join(root, "logs", agent + ".token")} into CREWBUS_TOKEN (0600 file written at register/mint). Lost it? Ask the orchestrator to revoke it, then re-register for a fresh one.`,
+          `Token: read ${path.join(root, "logs", agent + ".token")} into CREWBUS_TOKEN (0600 file written at register/mint). Lost it? Ask the worker-auto to revoke it, then re-register for a fresh one.`,
           `Then: crewbus inbox --from ${agent} --unacked --digest (escalate to full reads on hits).`,
         ];
         const doc = readJsonSafe(path.join(root, "agents", agent + ".json"));

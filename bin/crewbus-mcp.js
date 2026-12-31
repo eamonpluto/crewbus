@@ -689,14 +689,14 @@ function ensureSender(d, agent, token) {
 // Mirrors the CLI matrix in bin/crewbus.js (authorizeCheck): call
 // authorizeMcp() AFTER checkToken()/ensureSender() passes — never before,
 // never instead. Do not merge into checkToken.
-// Roles: {orchestrator, worker}.
-//   orchestrator: the board's single control-plane identity (all actions).
+// Roles: {workerAuto, worker}.
+//   workerAuto: the board's single control-plane identity (all actions).
 //   worker: send / inbox / ack / redeliver / lock, artifacts, lessons,
 //     member-scoped channel posts.
 // Records with any other/missing role are treated as workers.
 // ---------------------------------------------------------------------------
 
-const VALID_ROLES_MCP = ["orchestrator", "worker"];
+const VALID_ROLES_MCP = ["worker-auto", "worker"];
 
 function roleOfRecordMcp(rec) {
   if (rec && typeof rec.role === "string" && VALID_ROLES_MCP.includes(String(rec.role).toLowerCase())) {
@@ -756,23 +756,23 @@ const WORKER_ACTIONS_MCP = new Set([
 function authorizeMcp(d, agent, action, scope) {
   const role = getRoleMcp(d, agent);
   const act = String(action || "");
-  if (role === "orchestrator") {
+  if (role === "worker-auto") {
     // Full control plane.
   } else if (role === "worker") {
     if (act === "channel-post") {
       const targetGroup = scope && scope.channelGroup ? String(scope.channelGroup) : undefined;
       if (!targetGroup) {
-        throw new Error(`role "worker" may post only to a group channel it belongs to (board channels are orchestrator-only)`);
+        throw new Error(`role "worker" may post only to a group channel it belongs to (board channels are worker-auto-only)`);
       }
       const gdoc = readGroupMcp(d, targetGroup);
-      if (!gdoc) throw new Error(`channel group "${targetGroup}" not found (board channels are orchestrator-only)`);
+      if (!gdoc) throw new Error(`channel group "${targetGroup}" not found (board channels are worker-auto-only)`);
       const members = Array.isArray(gdoc.members) ? gdoc.members : [];
       if (!members.includes(agent)) throw new Error(`group channel "${targetGroup}" — members only`);
     } else if (!WORKER_ACTIONS_MCP.has(act)) {
-      throw new Error(`role "worker" cannot ${act} (orchestrator only)`);
+      throw new Error(`role "worker" cannot ${act} (worker-auto only)`);
     }
   } else {
-    throw new Error(`unknown role "${role}" (want orchestrator|worker)`);
+    throw new Error(`unknown role "${role}" (want worker-auto|worker)`);
   }
   const toGroups = (scope && Array.isArray(scope.toGroups)) ? scope.toGroups : [];
   if ((act === "send" || act === "spawn" || act === "pool") && toGroups.length > 0) {
@@ -780,8 +780,8 @@ function authorizeMcp(d, agent, action, scope) {
       const doc = readGroupMcp(d, g);
       if (doc && doc.restricted === true) {
         const members = Array.isArray(doc.members) ? doc.members : [];
-        if (role !== "orchestrator" && !members.includes(agent)) {
-          throw new Error(`group "${g}" is restricted (member or orchestrator only)`);
+        if (role !== "worker-auto" && !members.includes(agent)) {
+          throw new Error(`group "${g}" is restricted (member or worker-auto only)`);
         }
       }
     }

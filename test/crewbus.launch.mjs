@@ -61,8 +61,8 @@ check("plan: multi-harness array", (() => { const v = validateLaunchPlan({ harne
 check("plan: multi-harness comma string", (() => { const v = validateLaunchPlan({ harness: "claude,grok", body: "x" }); return v.ok === true && v.plan.harnesses.length === 2 && v.plan.harness === "claude,grok"; })());
 check("plan: model selection", validateLaunchPlan({ harness: "claude", model: "claude-3-7-sonnet", body: "x" }).plan.model === "claude-3-7-sonnet");
 check("plan: reasoning list preserved", (() => { const v = validateLaunchPlan({ harness: "claude", reasoning: "low,high", body: "x", count: 3 }); return v.ok === true && v.plan.reasoning === "low,high" && JSON.stringify(v.plan.reasonings) === JSON.stringify(["low", "high"]); })());
-check("plan: orchestratorReasoning preserved", (() => { const v = validateLaunchPlan({ harness: "claude", reasoning: "low,high", orchestratorReasoning: "xhigh", body: "x" }); return v.ok === true && v.plan.orchestratorReasoning === "xhigh"; })());
-check("plan: orchestratorReasoning rejects comma list", validateLaunchPlan({ harness: "claude", body: "x", orchestratorReasoning: "low,high" }).ok === false);
+check("plan: workerAutoReasoning preserved", (() => { const v = validateLaunchPlan({ harness: "claude", reasoning: "low,high", workerAutoReasoning: "xhigh", body: "x" }); return v.ok === true && v.plan.workerAutoReasoning === "xhigh"; })());
+check("plan: workerAutoReasoning rejects comma list", validateLaunchPlan({ harness: "claude", body: "x", workerAutoReasoning: "low,high" }).ok === false);
 check("plan: invalid empty reasoning fails", validateLaunchPlan({ harness: "claude", body: "x", reasoning: "," }).ok === false);
 check("plan: reasoning too long fails", validateLaunchPlan({ harness: "claude", body: "x", reasoning: "x".repeat(101) }).ok === false);
 check("plan: cursor reasoning without model fails", (() => { const v = validateLaunchPlan({ harness: "cursor", body: "x", reasoning: "high" }); return v.ok === false && v.errors.join().includes("cursor reasoning requires a model"); })());
@@ -130,8 +130,8 @@ check("cli: multi-model dry-run cycles models per worker", multiModelDry.ok === 
   && multiModelDry.commands[0].command.includes("--model m1")
   && multiModelDry.commands[1].command.includes("--model m2")
   && multiModelDry.commands[2].command.includes("--model m1"));
-const coordModelDry = JSON.parse(run(["launch", "--harness", "claude", "--model", "m1", "--orchestrator-model", "kimi-k3", "--body", "x", "--count", "1", "--dry-run", "--json"]));
-check("cli: launch plan carries orchestratorModel", coordModelDry.ok === true && coordModelDry.plan.orchestratorModel === "kimi-k3");
+const coordModelDry = JSON.parse(run(["launch", "--harness", "claude", "--model", "m1", "--worker-auto-model", "kimi-k3", "--body", "x", "--count", "1", "--dry-run", "--json"]));
+check("cli: launch plan carries workerAutoModel", coordModelDry.ok === true && coordModelDry.plan.workerAutoModel === "kimi-k3");
 const multiReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low,high", "--body", "x", "--count", "3", "--dry-run", "--json"]));
 check("cli: multi-reasoning dry-run cycles levels per worker", multiReasonDry.ok === true
   && multiReasonDry.commands[0].command.includes("--effort low")
@@ -141,8 +141,8 @@ check("cli: multi-reasoning dry-run cycles levels per worker", multiReasonDry.ok
   && multiReasonDry.commands[0].reasoning === "low");
 const noReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--body", "x", "--count", "1", "--dry-run", "--json"]));
 check("cli: unset reasoning omits --effort", noReasonDry.ok === true && !noReasonDry.commands[0].command.includes("--effort") && noReasonDry.commands[0].reasoning === undefined);
-const coordReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low", "--orchestrator-reasoning", "xhigh", "--body", "x", "--count", "1", "--dry-run", "--json"]));
-check("cli: launch plan carries orchestratorReasoning", coordReasonDry.ok === true && coordReasonDry.plan.orchestratorReasoning === "xhigh" && coordReasonDry.plan.reasoning === "low");
+const coordReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low", "--worker-auto-reasoning", "xhigh", "--body", "x", "--count", "1", "--dry-run", "--json"]));
+check("cli: launch plan carries workerAutoReasoning", coordReasonDry.ok === true && coordReasonDry.plan.workerAutoReasoning === "xhigh" && coordReasonDry.plan.reasoning === "low");
 let cursorReasonRefused = false;
 try {
   run(["launch", "--harness", "cursor", "--reasoning", "high", "--body", "x", "--dry-run"]);
@@ -195,16 +195,16 @@ const yesDry = run(["launch", "--harness", "grok", "--body", "x", "--permission"
 check("cli: full + --yes dry-runs (no --i-understand-danger)", yesDry.includes("grok x1"));
 
 // ---- CLI: live launch delegates to spawn (instant-exit generic) ----
-const leadReg = run(["orchestrator", "init"]);
+const leadReg = run(["worker-auto", "init"]);
 const leadTok = ((leadReg.match(/token (abt-[0-9a-f]+)/) || [])[1]) || "";
 const tokM = run(["register", "--from", "lead2"]).match(/token (abt-[0-9a-f]+)/);
 const lead2Tok = tokM ? tokM[1] : "";
 const live = run(["launch", "--token", leadTok, "--harness", "opencode", "--to", "lw1", "--body", "quick check"]);
 check("cli: live launch delegates (spawned)", live.includes("spawned lw1 pid"));
-execFileSync("node", [CLI, "spawn-kill", "--from", "orchestrator", "--token", leadTok, "--to", "lw1"], { env, cwd: os.tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
+execFileSync("node", [CLI, "spawn-kill", "--from", "worker-auto", "--token", leadTok, "--to", "lw1"], { env, cwd: os.tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
 
 // ---- CLI: relay pair qr (lead is first-registered = admin) ----
-const qr = JSON.parse(run(["relay", "pair", "qr", "--from", "orchestrator", "--token", leadTok, "--routes", "http://pc:8471", "--json"]));
+const qr = JSON.parse(run(["relay", "pair", "qr", "--from", "worker-auto", "--token", leadTok, "--routes", "http://pc:8471", "--json"]));
 check("cli: pair qr url fragment secret", !!qr.pairUrl && qr.pairUrl.includes("#abp-") && !qr.pairUrl.split("#")[0].includes("abp-"));
 
 fs.rmSync(board, { recursive: true, force: true });

@@ -36,8 +36,8 @@ export function crewManifestPath(d, crewId) {
 export function crewRuntimePath(d, crewId) {
   return path.join((d && d.supervisorRuntime) || path.join(supRoot(d), "runtime"), `${safeId(crewId)}.json`);
 }
-export function orchestratorRuntimePath(d) {
-  return path.join((d && d.supervisorRuntime) || path.join(supRoot(d), "runtime"), "orchestrator.json");
+export function workerAutoRuntimePath(d) {
+  return path.join((d && d.supervisorRuntime) || path.join(supRoot(d), "runtime"), "worker-auto.json");
 }
 export function runPath(d, runId) {
   return path.join((d && d.supervisorRuns) || path.join(supRoot(d), "runs"), `${safeId(runId, "run")}.json`);
@@ -94,7 +94,7 @@ function validatePolicy(policy, errors) {
       errors.push(`policy.${k} must be an integer in [${bounds.min}, ${bounds.max}]`);
     }
   }
-  for (const k of ["backoffMs", "orchestratorBackoffMs", "quotaOpaqueBackoffMs"]) {
+  for (const k of ["backoffMs", "workerAutoBackoffMs", "quotaOpaqueBackoffMs"]) {
     if (policy[k] === undefined) continue;
     const arr = policy[k];
     if (!Array.isArray(arr) || arr.length === 0 || arr.length > MAX_BACKOFF_ARRAY ||
@@ -171,7 +171,7 @@ export function validateManifest(doc) {
     }
   }
   validatePolicy(doc.policy, errors);
-  if (doc.orchestrator !== undefined && doc.orchestrator !== null) validateSpec(doc.orchestrator, "orchestrator", errors, { requireHarness: true });
+  if (doc.workerAuto !== undefined && doc.workerAuto !== null) validateSpec(doc.workerAuto, "worker-auto", errors, { requireHarness: true });
   if (!Array.isArray(doc.workers)) errors.push("workers must be an array");
   else {
     if (doc.workers.length > 200) errors.push("too many workers (max 200)");
@@ -244,7 +244,7 @@ export function normalizeManifest(doc, opts = {}) {
     const desired = w.desired || (out.kind === "pool" ? "queued" : "running");
     return { ...w, desired };
   });
-  if (out.orchestrator === undefined) out.orchestrator = null;
+  if (out.workerAuto === undefined) out.workerAuto = null;
   if (out.resolution === undefined) out.resolution = null;
   return out;
 }
@@ -516,14 +516,14 @@ export function readRuntime(d, crewId, opts = {}) {
   return { runtime, warnings };
 }
 
-export function readOrchestratorRuntime(d, opts = {}) {
-  const p = orchestratorRuntimePath(d);
+export function readWorkerAutoRuntime(d, opts = {}) {
+  const p = workerAutoRuntimePath(d);
   const warnings = [];
   if (!fs.existsSync(p)) return { runtime: null, warnings };
   let doc = null;
   try {
     doc = readJson(p);
-    if (!doc || typeof doc !== "object" || Array.isArray(doc) || !doc.lanes || typeof doc.lanes !== "object") throw new Error("bad orchestrator runtime shape");
+    if (!doc || typeof doc !== "object" || Array.isArray(doc) || !doc.lanes || typeof doc.lanes !== "object") throw new Error("bad worker-auto runtime shape");
   } catch {
     quarantineRuntime(p, opts, warnings);
     if (opts.onWarning) warnings.forEach((w) => opts.onWarning(w));
@@ -533,7 +533,7 @@ export function readOrchestratorRuntime(d, opts = {}) {
     runtime: {
       ...doc,
       version: RUNTIME_VERSION,
-      crewId: "orchestrator",
+      crewId: "worker-auto",
       epoch: Number.isInteger(doc.epoch) ? doc.epoch : 0,
       lanes: doc.lanes || {},
       updatedAt: doc.updatedAt || new Date().toISOString(),
@@ -558,11 +558,11 @@ export function writeRuntime(d, crewId, runtime, opts = {}) {
   }, opts.lockOpts);
 }
 
-export function writeOrchestratorRuntime(d, runtime, opts = {}) {
-  return withDirLockSync(d, "runtime:orchestrator", () => {
-    const doc = { ...newRuntimeDoc("orchestrator"), ...(runtime || {}), version: RUNTIME_VERSION, crewId: "orchestrator" };
+export function writeWorkerAutoRuntime(d, runtime, opts = {}) {
+  return withDirLockSync(d, "runtime:worker-auto", () => {
+    const doc = { ...newRuntimeDoc("worker-auto"), ...(runtime || {}), version: RUNTIME_VERSION, crewId: "worker-auto" };
     if (opts.epoch !== undefined) doc.epoch = opts.epoch;
-    return writeRuntimeFile(orchestratorRuntimePath(d), doc);
+    return writeRuntimeFile(workerAutoRuntimePath(d), doc);
   }, opts.lockOpts);
 }
 
@@ -591,23 +591,23 @@ export function updateRuntime(d, crewId, mutator, opts = {}) {
   }, opts.lockOpts);
 }
 
-export function updateOrchestratorRuntime(d, mutator, opts = {}) {
-  return withDirLockSync(d, "runtime:orchestrator", () => {
-    const p = orchestratorRuntimePath(d);
+export function updateWorkerAutoRuntime(d, mutator, opts = {}) {
+  return withDirLockSync(d, "runtime:worker-auto", () => {
+    const p = workerAutoRuntimePath(d);
     let cur = null;
     if (fs.existsSync(p)) {
       try {
         const doc = readJson(p);
         if (doc && typeof doc === "object" && doc.lanes && typeof doc.lanes === "object") {
-          cur = { ...newRuntimeDoc("orchestrator"), ...doc, version: RUNTIME_VERSION, crewId: "orchestrator" };
+          cur = { ...newRuntimeDoc("worker-auto"), ...doc, version: RUNTIME_VERSION, crewId: "worker-auto" };
         }
       } catch {}
     }
-    if (!cur) cur = newRuntimeDoc("orchestrator");
+    if (!cur) cur = newRuntimeDoc("worker-auto");
     const draft = JSON.parse(JSON.stringify(cur));
     const next = typeof mutator === "function" ? mutator(draft) : mutator;
     let out = next && typeof next === "object" ? { ...draft, ...next } : draft;
-    out = { ...out, version: RUNTIME_VERSION, crewId: "orchestrator" };
+    out = { ...out, version: RUNTIME_VERSION, crewId: "worker-auto" };
     if (opts.epoch !== undefined) out.epoch = opts.epoch;
     return writeRuntimeFile(p, out);
   }, opts.lockOpts);
@@ -621,10 +621,10 @@ export function updateLane(d, crewId, laneName, patch, opts = {}) {
   }, opts);
 }
 
-export function updateOrchestratorLane(d, patch, opts = {}) {
-  return updateOrchestratorRuntime(d, (rt) => {
-    const cur = rt.lanes.orchestrator || blankLaneRuntime(patch || {});
-    rt.lanes.orchestrator = { ...cur, ...(typeof patch === "function" ? patch(cur) : patch) };
+export function updateWorkerAutoLane(d, patch, opts = {}) {
+  return updateWorkerAutoRuntime(d, (rt) => {
+    const cur = rt.lanes.workerAuto || blankLaneRuntime(patch || {});
+    rt.lanes.workerAuto = { ...cur, ...(typeof patch === "function" ? patch(cur) : patch) };
     return rt;
   }, opts);
 }
@@ -632,7 +632,7 @@ export function updateOrchestratorLane(d, patch, opts = {}) {
 // Rebuild runtime from durable manifests/agents when the local runtime file
 // is missing/corrupt. Attempts default to 0 as specified.
 export function rebuildRuntime(d, manifest, opts = {}) {
-  const rt = newRuntimeDoc(manifest ? manifest.id : "orchestrator", opts);
+  const rt = newRuntimeDoc(manifest ? manifest.id : "worker-auto", opts);
   if (manifest) {
     for (const w of manifest.workers || []) {
       const lane = blankLaneRuntime(w);
@@ -653,7 +653,7 @@ export function rebuildRuntime(d, manifest, opts = {}) {
   } else {
     const lane = blankLaneRuntime();
     lane.phase = "pending";
-    rt.lanes.orchestrator = lane;
+    rt.lanes.workerAuto = lane;
   }
   rt.rebuilt = true;
   return rt;
@@ -666,11 +666,11 @@ export function ensureRuntime(d, manifest, opts = {}) {
   return opts.write === false ? rebuilt : writeRuntime(d, manifest.id, rebuilt, opts);
 }
 
-export function ensureOrchestratorRuntime(d, opts = {}) {
-  const r = readOrchestratorRuntime(d, opts);
+export function ensureWorkerAutoRuntime(d, opts = {}) {
+  const r = readWorkerAutoRuntime(d, opts);
   if (r.runtime) return r.runtime;
   const rebuilt = rebuildRuntime(d, null, opts);
-  return opts.write === false ? rebuilt : writeOrchestratorRuntime(d, rebuilt, opts);
+  return opts.write === false ? rebuilt : writeWorkerAutoRuntime(d, rebuilt, opts);
 }
 
 // ---- run journal ---------------------------------------------------------
@@ -794,20 +794,20 @@ export function pruneRunJournal(d, opts = {}) {
   return removed;
 }
 
-// ---- orchestrator desired state -----------------------------------------
+// ---- worker-auto desired state -----------------------------------------
 
 export function activeManagedManifests(manifests, opts = {}) {
   const now = typeof opts.now === "number" ? opts.now : Date.now();
   return (Array.isArray(manifests) ? manifests : []).filter((m) => {
     if (!m || m.state !== "active") return false;
     if (!manifestManaged(m)) return false;
-    if (opts.orchestratedOnly && !m.orchestrator) return false;
+    if (opts.orchestratedOnly && !m.workerAuto) return false;
     return true;
   });
 }
 
-export function orchestratorBudgetExhausted(runtime) {
-  const lane = runtime && runtime.lanes && runtime.lanes.orchestrator;
+export function workerAutoBudgetExhausted(runtime) {
+  const lane = runtime && runtime.lanes && runtime.lanes.workerAuto;
   if (!lane) return false;
   if (lane.phase === "exhausted" && /budget|deadline|deleted/i.test(String(lane.reason || "exhausted"))) return true;
   if (lane.budgetExhausted === true) return true;
@@ -815,32 +815,32 @@ export function orchestratorBudgetExhausted(runtime) {
   return false;
 }
 
-// Derive board-level orchestrator desired state from active managed manifests
-// and the orchestrator runtime override. Pure.
-export function deriveOrchestratorDesired({ manifests, orchestratorRuntime, now } = {}) {
+// Derive board-level worker-auto desired state from active managed manifests
+// and the worker-auto runtime override. Pure.
+export function deriveWorkerAutoDesired({ manifests, workerAutoRuntime, now } = {}) {
   const list = Array.isArray(manifests) ? manifests : [];
-  const rt = orchestratorRuntime || null;
-  const orchestrated = activeManagedManifests(list, { now }).filter((m) => m.orchestrator && typeof m.orchestrator === "object");
+  const rt = workerAutoRuntime || null;
+  const orchestrated = activeManagedManifests(list, { now }).filter((m) => m.workerAuto && typeof m.workerAuto === "object");
   const crewIds = orchestrated.map((m) => m.id);
-  const lane = rt && rt.lanes && rt.lanes.orchestrator;
+  const lane = rt && rt.lanes && rt.lanes.workerAuto;
   if (rt && (rt.desired === "stopped" || rt.desiredStopped === true || (lane && lane.desired === "stopped" && lane.stoppedByOperator === true))) {
     return { desired: false, reason: "operator-stop", spec: null, crewIds, sourceCrewId: null, primaryCrewId: crewIds[0] || null };
   }
   if (orchestrated.length === 0) {
     return { desired: false, reason: "no-active-crews", spec: null, crewIds, sourceCrewId: null, primaryCrewId: null };
   }
-  if (orchestratorBudgetExhausted(rt)) {
+  if (workerAutoBudgetExhausted(rt)) {
     const src = orchestrated[0];
-    return { desired: false, reason: "budget", spec: src.orchestrator, crewIds, sourceCrewId: src.id, primaryCrewId: src.id };
+    return { desired: false, reason: "budget", spec: src.workerAuto, crewIds, sourceCrewId: src.id, primaryCrewId: src.id };
   }
-  // Earliest active manifest with an orchestrator spec wins when runtime has
+  // Earliest active manifest with an worker-auto spec wins when runtime has
   // no persisted boot spec.
   const sorted = orchestrated.slice().sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")) || String(a.id).localeCompare(String(b.id)));
   const src = sorted[0];
   return {
     desired: true,
     reason: "active-crews",
-    spec: src.orchestrator,
+    spec: src.workerAuto,
     sourceCrewId: src.id,
     primaryCrewId: src.id,
     crewIds,

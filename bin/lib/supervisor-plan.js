@@ -104,10 +104,10 @@ function safeScopeFor(spec) {
 function snapshotFor(laneSnapshots, crewId, lane) {
   if (!laneSnapshots) return null;
   let group = laneSnapshots[crewId];
-  if (!group && crewId === "orchestrator" && laneSnapshots.orchestrator && typeof laneSnapshots.orchestrator.alive === "boolean") {
-    group = laneSnapshots.orchestrator;
+  if (!group && crewId === "worker-auto" && laneSnapshots.workerAuto && typeof laneSnapshots.workerAuto.alive === "boolean") {
+    group = laneSnapshots.workerAuto;
   }
-  if (!group && crewId === "orchestrator" && laneSnapshots.__orchestrator__) group = laneSnapshots.__orchestrator__;
+  if (!group && crewId === "worker-auto" && laneSnapshots.__orchestrator__) group = laneSnapshots.__orchestrator__;
   if (!group || typeof group !== "object") return null;
   if (typeof group.alive === "boolean") return group;
   if (group[lane] && typeof group[lane] === "object") return group[lane];
@@ -121,9 +121,9 @@ function sanitizeErr(msg) {
 
 function budgetFor(snapshot, lane, manifest, worker, now) {
   if (snapshot && snapshot.budget && typeof snapshot.budget === "object") return snapshot.budget;
-  const budgetTokens = lane.budgetTokens ?? (worker && worker.budgetTokens) ?? (manifest && manifest.orchestrator && manifest.orchestrator.budgetTokens);
-  const budgetMinutes = lane.budgetMinutes ?? (worker && worker.budgetMinutes) ?? (manifest && manifest.orchestrator && manifest.orchestrator.budgetMinutes);
-  const deadlineAt = lane.deadlineAt ?? lane.budgetDeadline ?? (worker && worker.deadlineAt) ?? (manifest && manifest.orchestrator && manifest.orchestrator.deadlineAt);
+  const budgetTokens = lane.budgetTokens ?? (worker && worker.budgetTokens) ?? (manifest && manifest.workerAuto && manifest.workerAuto.budgetTokens);
+  const budgetMinutes = lane.budgetMinutes ?? (worker && worker.budgetMinutes) ?? (manifest && manifest.workerAuto && manifest.workerAuto.budgetMinutes);
+  const deadlineAt = lane.deadlineAt ?? lane.budgetDeadline ?? (worker && worker.deadlineAt) ?? (manifest && manifest.workerAuto && manifest.workerAuto.deadlineAt);
   const since = lane.startedAt || lane.healthySince || null;
   const elapsedMin = since ? (now - parseMs(since)) / 60000 : null;
   const pastDeadline = !!(deadlineAt && now > parseMs(deadlineAt));
@@ -137,7 +137,7 @@ function budgetReason(budget) {
 }
 
 // Inputs:
-//   manifests, runtimes (map crewId -> runtime doc), orchestratorRuntime,
+//   manifests, runtimes (map crewId -> runtime doc), workerAutoRuntime,
 //   laneSnapshots (map crewId -> lane -> observation; snapshot.providerFailure
 //   may carry classifyProviderFailure output), providerLimits, unresolvedRuns,
 //   now, uncertainGraceMs.
@@ -158,8 +158,8 @@ export function planReconcile(input = {}) {
   const providerLimitUpdates = [];
   const actions = [];
   const manifestUpdates = [];
-  let orchestratorAction = null;
-  let orchestratorDesired = null;
+  let workerAutoAction = null;
+  let workerAutoDesired = null;
 
   const keyOf = (crewId, lane) => `${crewId}\u0000${lane}`;
 
@@ -233,7 +233,7 @@ export function planReconcile(input = {}) {
     if (pause && pause.auto) {
       const untilMs = parseMs(pause.pausedUntil);
       if (Number.isFinite(untilMs)) {
-        const jitter = lane === "orchestrator" ? 0 : deterministicJitter(scope, lane, pause.pausedUntil, policy.quotaResumeJitterMs);
+        const jitter = lane === "worker-auto" ? 0 : deterministicJitter(scope, lane, pause.pausedUntil, policy.quotaResumeJitterMs);
         const candidate = untilMs + jitter;
         const curMs = parseMs(st.nextAttemptAt);
         const next = Number.isFinite(curMs) && curMs > candidate ? curMs : candidate;
@@ -534,39 +534,39 @@ export function planReconcile(input = {}) {
     }
   }
 
-  // ---- Pass 2: orchestrator classification --------------------------------
-  const orchRuntime = input.orchestratorRuntime || null;
-  const orchLaneRt = orchRuntime && orchRuntime.lanes && orchRuntime.lanes.orchestrator ? orchRuntime.lanes.orchestrator : null;
-  const orchMeta = deriveOrchestratorMeta(manifests, orchRuntime);
-  orchestratorDesired = orchMeta.desiredMeta;
-  const orchSpec = pickOrchestratorSpec(orchMeta, orchRuntime);
+  // ---- Pass 2: worker-auto classification --------------------------------
+  const orchRuntime = input.workerAutoRuntime || null;
+  const orchLaneRt = orchRuntime && orchRuntime.lanes && orchRuntime.lanes.workerAuto ? orchRuntime.lanes.workerAuto : null;
+  const orchMeta = deriveWorkerAutoMeta(manifests, orchRuntime);
+  workerAutoDesired = orchMeta.desiredMeta;
+  const orchSpec = pickWorkerAutoSpec(orchMeta, orchRuntime);
   const orchPolicy = effectivePolicy(orchMeta.sourceManifest || manifests[0] || { policy: {} });
-  const orchScope = scopeKeyFor("orchestrator", "orchestrator", orchSpec || {}, orchLaneRt);
+  const orchScope = scopeKeyFor("worker-auto", "worker-auto", orchSpec || {}, orchLaneRt);
   {
-    const k = keyOf("orchestrator", "orchestrator");
+    const k = keyOf("worker-auto", "worker-auto");
     laneState.set(k, { ...blankLane(orchLaneRt && orchLaneRt.quotaScope ? orchLaneRt.quotaScope : null), ...(orchLaneRt || {}) });
-    const snap = snapshotFor(snapshots, "orchestrator", "orchestrator");
+    const snap = snapshotFor(snapshots, "worker-auto", "worker-auto");
     const laneRt = laneState.get(k);
     const desiredObj = orchMeta.desiredMeta;
     if (!desiredObj.desired) {
       // No launch. Terminal operator stop / no active crews / budget.
       if (desiredObj.reason === "budget") {
-        applyPatch("orchestrator", "orchestrator", { phase: "exhausted", nextAttemptAt: null, reason: "budget" }, "orchestrator_budget");
+        applyPatch("worker-auto", "worker-auto", { phase: "exhausted", nextAttemptAt: null, reason: "budget" }, "worker_auto_budget");
       }
     } else {
       const aliveMatching = !!(snap && snap.alive && !snap.stale && !snap.bootMismatch && !snap.hostMismatch);
       const budget = budgetFor(snap, laneRt, orchMeta.sourceManifest || {}, null, now);
       if (budget && budget.exceeded) {
-        applyPatch("orchestrator", "orchestrator", { phase: "exhausted", nextAttemptAt: null, reason: budgetReason(budget), lastError: "budget/deadline exceeded" }, "orchestrator_budget");
+        applyPatch("worker-auto", "worker-auto", { phase: "exhausted", nextAttemptAt: null, reason: budgetReason(budget), lastError: "budget/deadline exceeded" }, "worker_auto_budget");
         if (aliveMatching) {
-          actions.push({ type: "stop_lane", crewId: "orchestrator", lane: "orchestrator", name: "orchestrator", pid: laneRt.pid || snap.pid || null, reason: budgetReason(budget), hostId: laneRt.hostId || null, bootId: laneRt.bootId || null, startedAt: laneRt.startedAt || null });
+          actions.push({ type: "stop_lane", crewId: "worker-auto", lane: "worker-auto", name: "worker-auto", pid: laneRt.pid || snap.pid || null, reason: budgetReason(budget), hostId: laneRt.hostId || null, bootId: laneRt.bootId || null, startedAt: laneRt.startedAt || null });
         }
       } else if (TERMINAL_PHASES.has(laneRt.phase)) {
         if (aliveMatching && laneRt.phase === "needs_attention") {
-          applyPatch("orchestrator", "orchestrator", { phase: "running", nextAttemptAt: null, reason: null }, "adopt");
+          applyPatch("worker-auto", "worker-auto", { phase: "running", nextAttemptAt: null, reason: null }, "adopt");
         }
       } else if (aliveMatching) {
-        applyPatch("orchestrator", "orchestrator", {
+        applyPatch("worker-auto", "worker-auto", {
           phase: "running", pid: snap.pid ?? laneRt.pid ?? null, nextAttemptAt: null,
           quotaBlockedUntil: null, reason: null, healthySince: laneRt.healthySince || laneRt.startedAt || nowIso,
           ...(laneRt.failureClass ? { failureClass: null } : {}),
@@ -578,32 +578,32 @@ export function planReconcile(input = {}) {
           if ((laneRt.consecutiveRestarts || 0) !== 0) resets.consecutiveRestarts = 0;
           if ((laneRt.quotaFailures || 0) !== 0) resets.quotaFailures = 0;
           if (laneRt.failureClass) resets.failureClass = null;
-          if (Object.keys(resets).length) applyPatch("orchestrator", "orchestrator", resets, "healthy_reset");
+          if (Object.keys(resets).length) applyPatch("worker-auto", "worker-auto", resets, "healthy_reset");
         }
       } else {
-        const unres = unresolvedFor("orchestrator", "orchestrator");
+        const unres = unresolvedFor("worker-auto", "worker-auto");
         if (unres) {
           const reqMs = parseMs(unres.requestedAt || unres.at);
           if (Number.isFinite(reqMs) && now - reqMs <= uncertainGraceMs) {
-            applyPatch("orchestrator", "orchestrator", { phase: "uncertain", reason: "unresolved_intent" }, "uncertain");
+            applyPatch("worker-auto", "worker-auto", { phase: "uncertain", reason: "unresolved_intent" }, "uncertain");
           } else {
-            handleOrchestratorDead(orchMeta, orchPolicy, orchScope, snap, laneRt);
+            handleWorkerAutoDead(orchMeta, orchPolicy, orchScope, snap, laneRt);
           }
         } else if (laneRt.phase === "quota_blocked") {
           // Handled in launch pass.
         } else if (laneRt.phase !== "stopped" && laneRt.phase !== "completed") {
-          handleOrchestratorDead(orchMeta, orchPolicy, orchScope, snap, laneRt);
+          handleWorkerAutoDead(orchMeta, orchPolicy, orchScope, snap, laneRt);
         }
       }
     }
   }
 
-  function handleOrchestratorDead(orchMeta, policy, scope, snap, laneRt) {
+  function handleWorkerAutoDead(orchMeta, policy, scope, snap, laneRt) {
     const pf = snap && (snap.providerFailure || snap.classification) ? (snap.providerFailure || snap.classification) : null;
     let bypassPatch = null;
     if (pf && pf.class && policy.respectProviderLimits !== false) {
       const res = classifyQuotaFailure({
-        crewId: "orchestrator", lane: "orchestrator", scope, policy,
+        crewId: "worker-auto", lane: "worker-auto", scope, policy,
         laneRt, failure: pf, runId: laneRt.runId || (snap && snap.runId) || null,
         pauseScope: scope, patchBase: {},
       });
@@ -614,37 +614,37 @@ export function planReconcile(input = {}) {
     }
     const failureClass = (pf && pf.class) || (bypassPatch && bypassPatch.failureClass) || (laneRt.attempts > 0 || laneRt.runId ? "unknown_crash" : null);
     const lastError = (pf && pf.message ? sanitizeErr(pf.message) : (bypassPatch && bypassPatch.lastError)) ||
-      (laneRt.attempts > 0 ? "orchestrator exited while active crews remain" : null);
+      (laneRt.attempts > 0 ? "worker-auto exited while active crews remain" : null);
     const common = { failureClass, lastError };
     const hasLaunched = (laneRt.attempts || 0) > 0 || !!laneRt.runId || !!laneRt.pid;
     if (!hasLaunched) {
-      applyPatch("orchestrator", "orchestrator", { quotaScope: scope, ...(failureClass ? common : {}) }, "initial_pending");
+      applyPatch("worker-auto", "worker-auto", { quotaScope: scope, ...(failureClass ? common : {}) }, "initial_pending");
       return;
     }
     if (policy.autoRespawn === false) {
-      applyPatch("orchestrator", "orchestrator", { ...common, phase: "exited", nextAttemptAt: null, quotaScope: scope, reason: "auto_respawn_disabled" }, "no_respawn");
+      applyPatch("worker-auto", "worker-auto", { ...common, phase: "exited", nextAttemptAt: null, quotaScope: scope, reason: "auto_respawn_disabled" }, "no_respawn");
       return;
     }
     const consecutive = Number.isInteger(laneRt.consecutiveRestarts)
       ? laneRt.consecutiveRestarts
       : (Number.isInteger(laneRt.consecutiveRespawns) ? laneRt.consecutiveRespawns : 0);
-    const maxRestarts = Number.isInteger(policy.orchestratorMaxRestarts) ? policy.orchestratorMaxRestarts : DEFAULT_POLICY.orchestratorMaxRestarts;
+    const maxRestarts = Number.isInteger(policy.workerAutoMaxRestarts) ? policy.workerAutoMaxRestarts : DEFAULT_POLICY.workerAutoMaxRestarts;
     if (consecutive >= maxRestarts) {
-      applyPatch("orchestrator", "orchestrator", { ...common, phase: "needs_attention", nextAttemptAt: null, quotaScope: scope, reason: "orchestrator_max_restarts" }, "orchestrator_cap");
+      applyPatch("worker-auto", "worker-auto", { ...common, phase: "needs_attention", nextAttemptAt: null, quotaScope: scope, reason: "worker_auto_max_restarts" }, "worker_auto_cap");
       return;
     }
-    const backoffs = Array.isArray(policy.orchestratorBackoffMs) && policy.orchestratorBackoffMs.length ? policy.orchestratorBackoffMs : DEFAULT_POLICY.orchestratorBackoffMs;
+    const backoffs = Array.isArray(policy.workerAutoBackoffMs) && policy.workerAutoBackoffMs.length ? policy.workerAutoBackoffMs : DEFAULT_POLICY.workerAutoBackoffMs;
     const delay = backoffs[Math.min(Math.max(0, consecutive), backoffs.length - 1)];
     const nextMs = parseMs(laneRt.nextAttemptAt);
     if (!Number.isFinite(nextMs)) {
-      applyPatch("orchestrator", "orchestrator", { ...common, phase: "exited", quotaScope: scope, nextAttemptAt: iso(now + delay), reason: "backoff" }, "orchestrator_backoff");
+      applyPatch("worker-auto", "worker-auto", { ...common, phase: "exited", quotaScope: scope, nextAttemptAt: iso(now + delay), reason: "backoff" }, "worker_auto_backoff");
       return;
     }
     if (nextMs > now) {
-      applyPatch("orchestrator", "orchestrator", { ...common, phase: "exited", quotaScope: scope, reason: "backoff_wait" }, "orchestrator_backoff_wait");
+      applyPatch("worker-auto", "worker-auto", { ...common, phase: "exited", quotaScope: scope, reason: "backoff_wait" }, "worker_auto_backoff_wait");
       return;
     }
-    applyPatch("orchestrator", "orchestrator", { ...common, phase: "exited", quotaScope: scope, reason: "backoff_due" }, "orchestrator_backoff_due");
+    applyPatch("worker-auto", "worker-auto", { ...common, phase: "exited", quotaScope: scope, reason: "backoff_due" }, "worker_auto_backoff_due");
   }
 
   // ---- Pass 3: reschedule quota_blocked lanes against final scopes --------
@@ -677,12 +677,12 @@ export function planReconcile(input = {}) {
     }
   }
   {
-    const st = laneKeyState("orchestrator", "orchestrator");
+    const st = laneKeyState("worker-auto", "worker-auto");
     if (st && st.phase === "quota_blocked") {
       const scope = st.quotaScope || orchScope;
       const pause = activeScopePause(scopes, scope, now, orchPolicy.maxQuotaWaitMs);
       if (pause) {
-        if (pause.manual) applyPatch("orchestrator", "orchestrator", { nextAttemptAt: null }, "scope_manual_block");
+        if (pause.manual) applyPatch("worker-auto", "worker-auto", { nextAttemptAt: null }, "scope_manual_block");
         else {
           const untilMs = parseMs(pause.pausedUntil);
           if (Number.isFinite(untilMs)) {
@@ -690,7 +690,7 @@ export function planReconcile(input = {}) {
             if (!Number.isFinite(parseMs(st.nextAttemptAt)) || untilMs > parseMs(st.nextAttemptAt)) patch.nextAttemptAt = iso(untilMs);
             const curBlockedMs = parseMs(st.quotaBlockedUntil);
             if (!Number.isFinite(curBlockedMs) || untilMs > curBlockedMs) patch.quotaBlockedUntil = iso(untilMs);
-            if (Object.keys(patch).length) applyPatch("orchestrator", "orchestrator", patch, "pause_extended");
+            if (Object.keys(patch).length) applyPatch("worker-auto", "worker-auto", patch, "pause_extended");
           }
         }
       }
@@ -970,23 +970,23 @@ export function planReconcile(input = {}) {
     void launchedThisTick;
   }
 
-  // Orchestrator launch action (when desired and dead/initial/quota due)
-  if (orchestratorDesired && orchestratorDesired.desired) {
-    const st = laneKeyState("orchestrator", "orchestrator");
+  // Worker-Auto launch action (when desired and dead/initial/quota due)
+  if (workerAutoDesired && workerAutoDesired.desired) {
+    const st = laneKeyState("worker-auto", "worker-auto");
     if (st && !TERMINAL_PHASES.has(st.phase) && st.phase !== "running" && st.phase !== "uncertain") {
       const scope = st.quotaScope || orchScope;
       const pause = activeScopePause(scopes, scope, now, orchPolicy.maxQuotaWaitMs);
       const isQuotaBlocked = st.phase === "quota_blocked";
       const isInitial = st.phase === "pending" || (!st.runId && (st.attempts || 0) === 0 && st.phase !== "exited");
       const crashDue = st.phase === "exited" && st.reason === "backoff_due" && Number.isFinite(parseMs(st.nextAttemptAt)) && parseMs(st.nextAttemptAt) <= now;
-      const sessionId = st.sessionId || (input.orchestratorSessionId || null);
+      const sessionId = st.sessionId || (input.workerAutoSessionId || null);
       if (isQuotaBlocked) {
         if (pause) {
-          if (pause.manual) applyPatch("orchestrator", "orchestrator", { nextAttemptAt: null }, "scope_manual_block");
+          if (pause.manual) applyPatch("worker-auto", "worker-auto", { nextAttemptAt: null }, "scope_manual_block");
           else {
             const untilMs = parseMs(pause.pausedUntil);
             if (Number.isFinite(untilMs) && (!Number.isFinite(parseMs(st.nextAttemptAt)) || untilMs > parseMs(st.nextAttemptAt))) {
-              applyPatch("orchestrator", "orchestrator", { nextAttemptAt: iso(untilMs), quotaBlockedUntil: iso(untilMs) }, "scope_paused_defer");
+              applyPatch("worker-auto", "worker-auto", { nextAttemptAt: iso(untilMs), quotaBlockedUntil: iso(untilMs) }, "scope_paused_defer");
             }
           }
         } else {
@@ -994,39 +994,39 @@ export function planReconcile(input = {}) {
           if (!Number.isFinite(nextMs) || nextMs <= now) {
             const rm = resumeModeFor(orchSpec || {}, sessionId, orchPolicy, false);
             if (rm.mode) {
-              orchestratorAction = {
-                type: "launch_orchestrator", crewId: "orchestrator", lane: "orchestrator",
+              workerAutoAction = {
+                type: "launch_worker_auto", crewId: "worker-auto", lane: "worker-auto",
                 mode: rm.mode, initial: false, quotaRetry: true, respawn: false,
                 attempt: (st.attempts || 0) + 1, reason: "quota_pause_cleared", scope, policy: orchPolicy,
-                sourceCrewId: orchestratorDesired.sourceCrewId || null,
+                sourceCrewId: workerAutoDesired.sourceCrewId || null,
               };
             } else {
-              applyPatch("orchestrator", "orchestrator", { phase: "needs_attention", nextAttemptAt: null, reason: rm.reason }, rm.reason);
+              applyPatch("worker-auto", "worker-auto", { phase: "needs_attention", nextAttemptAt: null, reason: rm.reason }, rm.reason);
             }
           }
         }
       } else if (isInitial) {
-        if (pause) deferForPause("orchestrator", "orchestrator", {}, pause, scope, orchPolicy);
-        else orchestratorAction = {
-          type: "launch_orchestrator", crewId: "orchestrator", lane: "orchestrator",
+        if (pause) deferForPause("worker-auto", "worker-auto", {}, pause, scope, orchPolicy);
+        else workerAutoAction = {
+          type: "launch_worker_auto", crewId: "worker-auto", lane: "worker-auto",
           mode: "fresh", initial: true, quotaRetry: false, respawn: false,
           attempt: (st.attempts || 0) + 1, reason: "initial_launch", scope, policy: orchPolicy,
-          sourceCrewId: orchestratorDesired.sourceCrewId || null,
+          sourceCrewId: workerAutoDesired.sourceCrewId || null,
         };
       } else if (crashDue) {
-        if (pause) deferForPause("orchestrator", "orchestrator", { phase: "exited" }, pause, scope, orchPolicy);
+        if (pause) deferForPause("worker-auto", "worker-auto", { phase: "exited" }, pause, scope, orchPolicy);
         else {
           const rm = resumeModeFor(orchSpec || {}, sessionId, orchPolicy, false);
           if (rm.mode) {
-            orchestratorAction = {
-              type: "launch_orchestrator", crewId: "orchestrator", lane: "orchestrator",
+            workerAutoAction = {
+              type: "launch_worker_auto", crewId: "worker-auto", lane: "worker-auto",
               mode: rm.mode, initial: false, quotaRetry: false, respawn: true,
-              attempt: (st.attempts || 0) + 1, reason: "orchestrator_restart", scope, policy: orchPolicy,
+              attempt: (st.attempts || 0) + 1, reason: "worker_auto_restart", scope, policy: orchPolicy,
               failureClass: st.failureClass || null,
-              sourceCrewId: orchestratorDesired.sourceCrewId || null,
+              sourceCrewId: workerAutoDesired.sourceCrewId || null,
             };
           } else {
-            applyPatch("orchestrator", "orchestrator", { phase: "needs_attention", nextAttemptAt: null, reason: rm.reason }, rm.reason);
+            applyPatch("worker-auto", "worker-auto", { phase: "needs_attention", nextAttemptAt: null, reason: rm.reason }, rm.reason);
           }
         }
       }
@@ -1041,20 +1041,20 @@ export function planReconcile(input = {}) {
     manifestUpdates,
     providerLimitUpdates,
     actions,
-    orchestratorAction,
-    orchestratorDesired,
+    workerAutoAction,
+    workerAutoDesired,
     scopesAfter: clone(scopes),
   };
 }
 
 // Reimplement minimal desired-state selection without importing crew-store's
 // non-pure helpers beyond effectivePolicy/manifestManaged.
-function deriveOrchestratorMeta(manifests, orchRuntime) {
+function deriveWorkerAutoMeta(manifests, orchRuntime) {
   const list = Array.isArray(manifests) ? manifests : [];
-  const active = list.filter((m) => m && m.state === "active" && manifestManaged(m) && m.orchestrator && typeof m.orchestrator === "object")
+  const active = list.filter((m) => m && m.state === "active" && manifestManaged(m) && m.workerAuto && typeof m.workerAuto === "object")
     .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")) || String(a.id || "").localeCompare(String(b.id || "")));
   const crewIds = active.map((m) => m.id);
-  const lane = orchRuntime && orchRuntime.lanes && orchRuntime.lanes.orchestrator;
+  const lane = orchRuntime && orchRuntime.lanes && orchRuntime.lanes.workerAuto;
   if (orchRuntime && (orchRuntime.desired === "stopped" || orchRuntime.desiredStopped === true || (lane && lane.desired === "stopped" && lane.stoppedByOperator === true))) {
     return { desiredMeta: { desired: false, reason: "operator-stop", crewIds, sourceCrewId: null, primaryCrewId: crewIds[0] || null }, sourceManifest: active[0] || null };
   }
@@ -1065,13 +1065,13 @@ function deriveOrchestratorMeta(manifests, orchRuntime) {
     return { desiredMeta: { desired: false, reason: "budget", crewIds, sourceCrewId: active[0].id, primaryCrewId: active[0].id }, sourceManifest: active[0] };
   }
   return {
-    desiredMeta: { desired: true, reason: "active-crews", crewIds, sourceCrewId: active[0].id, primaryCrewId: active[0].id, spec: active[0].orchestrator },
+    desiredMeta: { desired: true, reason: "active-crews", crewIds, sourceCrewId: active[0].id, primaryCrewId: active[0].id, spec: active[0].workerAuto },
     sourceManifest: active[0],
   };
 }
 
-function pickOrchestratorSpec(meta, orchRuntime) {
-  const lane = orchRuntime && orchRuntime.lanes && orchRuntime.lanes.orchestrator;
+function pickWorkerAutoSpec(meta, orchRuntime) {
+  const lane = orchRuntime && orchRuntime.lanes && orchRuntime.lanes.workerAuto;
   if (lane && lane.bootSpec && typeof lane.bootSpec === "object") return lane.bootSpec;
   if (meta && meta.desiredMeta && meta.desiredMeta.spec) return meta.desiredMeta.spec;
   if (lane) {
@@ -1081,5 +1081,5 @@ function pickOrchestratorSpec(meta, orchRuntime) {
     }
     if (Object.keys(spec).length) return spec;
   }
-  return (meta && meta.sourceManifest && meta.sourceManifest.orchestrator) || {};
+  return (meta && meta.sourceManifest && meta.sourceManifest.workerAuto) || {};
 }

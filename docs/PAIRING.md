@@ -3,14 +3,14 @@
 # Per-device relay pairing
 
 One shared relay secret for every machine is a password that cannot be
-un-shared. Pairing replaces it with per-device credentials: the orchestrator mints a
+un-shared. Pairing replaces it with per-device credentials: the worker-auto mints a
 single-use token, the new device swaps it once for a long-lived credential,
 and either side can kill it independently.
 
 ## Flow
 
 ```sh
-# on the relay (orchestrator, token-checked):
+# on the relay (worker-auto, token-checked):
 crewbus relay pair --from ops --label laptop --ttl 10m
 # -> pairing token abp-... (single-use, TTL'd, printed once)
 
@@ -26,11 +26,11 @@ crewbus sync --with http://relay:8471 --secret s3 --once \
 crewbus sync --with http://relay:8471 --device $CREWBUS_DEVICE --once
 ```
 
-## Management (orchestrator)
+## Management (worker-auto)
 
 ```sh
 crewbus relay devices [--json]   # id, label, by, lastSeen, revoked?
-crewbus relay revoke-device c74bea76 --from orchestrator
+crewbus relay revoke-device c74bea76 --from worker-auto
 ```
 
 Revocation is immediate: the next authenticated call 403s. The shared
@@ -43,14 +43,14 @@ Same mint/exchange/revoke cores as the CLI, over the relay (`bin/crewbus.js`
 serve handler; secret travels in the `crewbus://pair` URL `#fragment` only,
 never query):
 
-- `POST /api/pair/issue` (orchestrator token-checked: `from` + agent token, then
+- `POST /api/pair/issue` (worker-auto token-checked: `from` + agent token, then
   `authorizeCheck` `pairing`) → `{pairUrl, expiresAt}`.
 - `POST /api/pair/exchange` (unauthenticated — the one-time token IS the
   credential; narrow-only scope check before the single-use claim) →
   `{deviceId, credential}`.
-- `GET /api/pair/devices` (orchestrator token-checked; a read, so it serves locally
+- `GET /api/pair/devices` (worker-auto token-checked; a read, so it serves locally
   even on a standby) → device list.
-- `POST /api/pair/revoke` (orchestrator token-checked, immediate) → `{ok: true}`.
+- `POST /api/pair/revoke` (worker-auto token-checked, immediate) → `{ok: true}`.
 - Standby behavior: writes 503 (`issue`/`exchange`/`revoke`); reads
   (`devices`) serve locally.
 

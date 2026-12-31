@@ -16,10 +16,10 @@ import {
 import {
   createManifest, readManifest, listManifests, loadManifests, updateManifest,
   resolveManifest, rearmManifest, adoptManifest, validateManifest,
-  crewManifestPath, crewRuntimePath, orchestratorRuntimePath, runPath,
-  readRuntime, ensureRuntime, updateLane, readOrchestratorRuntime,
-  ensureOrchestratorRuntime, writeRunIntent, readRun, finishRun, listRuns,
-  getUnresolvedRunIntents, rebuildRuntime, deriveOrchestratorDesired,
+  crewManifestPath, crewRuntimePath, workerAutoRuntimePath, runPath,
+  readRuntime, ensureRuntime, updateLane, readWorkerAutoRuntime,
+  ensureWorkerAutoRuntime, writeRunIntent, readRun, finishRun, listRuns,
+  getUnresolvedRunIntents, rebuildRuntime, deriveWorkerAutoDesired,
 } from "../bin/lib/crew-store.js";
 import { deliverDMs } from "../bin/lib/mail.js";
 
@@ -105,7 +105,7 @@ const cleanup = (dir) => { for (let i = 0; i < 10; i++) { try { fs.rmSync(dir, {
   const logRel = "logs/w1.log";
   fs.writeFileSync(path.join(d.root, logRel), "x".repeat(400));
   fs.writeFileSync(path.join(d.agents, "w1.json"), JSON.stringify({
-    name: "w1", spawnedBy: "orchestrator", briefId: "msg-brief-1", spawnedPid: null,
+    name: "w1", spawnedBy: "worker-auto", briefId: "msg-brief-1", spawnedPid: null,
     spawnedAt: "2026-12-30T00:00:00.000Z", hostId: getHostId(), bootId: "boot-obs-old",
   }));
   const manifest = {
@@ -122,10 +122,10 @@ const cleanup = (dir) => { for (let i = 0; i < 10; i++) { try { fs.rmSync(dir, {
   check("observation: budget/deadline exceeded", obs.budget.overTokens === true && obs.budget.overMinutes === true && obs.budget.pastDeadline === true && obs.budget.exceeded === true);
   check("observation: log idle stats", obs.logSize === 400 && typeof obs.logIdleMs === "number");
   check("observation: no reply initially", obs.reply === null);
-  deliverDMs(d, { from: "w1", recipients: ["orchestrator"], body: "checkpoint", replyTo: "msg-brief-1", checkpoint: true });
+  deliverDMs(d, { from: "w1", recipients: ["worker-auto"], body: "checkpoint", replyTo: "msg-brief-1", checkpoint: true });
   obs = laneObservation(d, manifest, manifest.workers[0], runtime.lanes.w1, (Date.now() + 60000));
   check("observation: checkpoint is not completion reply", obs.reply === null && obs.terminal === false);
-  deliverDMs(d, { from: "w1", recipients: ["orchestrator"], body: "final summary", replyTo: "msg-brief-1" });
+  deliverDMs(d, { from: "w1", recipients: ["worker-auto"], body: "final summary", replyTo: "msg-brief-1" });
   obs = laneObservation(d, manifest, manifest.workers[0], runtime.lanes.w1, (Date.now() + 60000));
   check("observation: non-checkpoint reply detected", !!obs.reply && typeof obs.reply.id === "string");
   delete process.env.CREWBUS_BOOT_ID;
@@ -141,7 +141,7 @@ const cleanup = (dir) => { for (let i = 0; i < 10; i++) { try { fs.rmSync(dir, {
     kind: "crew", createdBy: "tester", cwd: root,
     mission: { subject: "harden parser", body: "do work", rev: "abc1234" },
     policy: { maxLaneRespawns: 2, quotaAutoResume: true },
-    orchestrator: { harness: "opencode", model: "anthropic/claude-sonnet", quotaScope: "anthropic-work" },
+    workerAuto: { harness: "opencode", model: "anthropic/claude-sonnet", quotaScope: "anthropic-work" },
     workers: [{ name: "w1", briefId: "msg-1", desired: "running", harness: "claude", quotaScope: "anthropic", promptPath: "logs/w1.prompt.md", originalLogPath: "logs/w1.log" },
               { name: "w2", briefId: "msg-2", desired: "running", harness: "codex" }],
   };
@@ -182,12 +182,12 @@ const cleanup = (dir) => { for (let i = 0; i < 10; i++) { try { fs.rmSync(dir, {
   const rt = readRuntime(d, created.id).runtime;
   check("runtime: updateLane persists quota fields + epoch", rt.epoch === 3 && rt.lanes.w1.phase === "running" && rt.lanes.w1.attempts === 2 && rt.lanes.w1.quotaFailures === 1 && rt.lanes.w2.phase === "pending");
   check("runtime: file path", fs.existsSync(crewRuntimePath(d, created.id)));
-  check("runtime: orchestrator fallback", ensureOrchestratorRuntime(d).lanes.orchestrator && fs.existsSync(orchestratorRuntimePath(d)));
+  check("runtime: worker-auto fallback", ensureWorkerAutoRuntime(d).lanes.workerAuto && fs.existsSync(workerAutoRuntimePath(d)));
 
   // resolve / rearm / adopt
-  resolveManifest(d, created.id, { state: "completed", by: "orchestrator", reason: "done", summary: "all good" });
+  resolveManifest(d, created.id, { state: "completed", by: "worker-auto", reason: "done", summary: "all good" });
   let m = readManifest(d, created.id);
-  check("manifest: resolve marks completed + resolution", m.state === "completed" && m.resolution.by === "orchestrator" && m.resolution.summary === "all good");
+  check("manifest: resolve marks completed + resolution", m.state === "completed" && m.resolution.by === "worker-auto" && m.resolution.summary === "all good");
   rearmManifest(d, created.id);
   m = readManifest(d, created.id);
   check("manifest: rearm active + clear resolution", m.state === "active" && m.resolution === null);
@@ -217,21 +217,21 @@ const cleanup = (dir) => { for (let i = 0; i < 10; i++) { try { fs.rmSync(dir, {
   check("journal: bad writeRunIntent rejected", (() => { try { writeRunIntent(d, { crewId: created.id, lane: "../x", runId: "bad/id" }); return false; } catch { return true; } })());
   void intent2;
 
-  // orchestrator desired derivation
+  // worker-auto desired derivation
   const manifestA = readManifest(d, created.id);
-  const orchOnly = createManifest(d, { kind: "orchestrator", orchestrator: { harness: "opencode", model: "openai/gpt" }, workers: [] });
-  const stoppedCrew = createManifest(d, { kind: "crew", orchestrator: { harness: "claude" }, workers: [{ name: "s1", harness: "claude" }] });
+  const orchOnly = createManifest(d, { kind: "worker-auto", workerAuto: { harness: "opencode", model: "openai/gpt" }, workers: [] });
+  const stoppedCrew = createManifest(d, { kind: "crew", workerAuto: { harness: "claude" }, workers: [{ name: "s1", harness: "claude" }] });
   resolveManifest(d, stoppedCrew.id, { state: "stopped" });
   const all = listManifests(d);
-  const desired = deriveOrchestratorDesired({ manifests: all, orchestratorRuntime: null });
-  check("orchestrator desired: active orchestrated manifests => true", desired.desired === true && desired.crewIds.includes(manifestA.id) && desired.crewIds.includes(orchOnly.id) && desired.crewIds.length === 2);
-  check("orchestrator desired: source earliest active", desired.sourceCrewId === manifestA.id && desired.spec && desired.spec.harness === "opencode");
-  const stoppedDesired = deriveOrchestratorDesired({ manifests: all, orchestratorRuntime: { desired: "stopped" } });
-  check("orchestrator desired: operator stop override", stoppedDesired.desired === false && stoppedDesired.reason === "operator-stop");
-  const budgetDesired = deriveOrchestratorDesired({ manifests: all, orchestratorRuntime: { lanes: { orchestrator: { phase: "exhausted", reason: "budget" } } } });
-  check("orchestrator desired: budget exhausted => stop", budgetDesired.desired === false && budgetDesired.reason === "budget");
-  const noDesired = deriveOrchestratorDesired({ manifests: all.filter((x) => x.id === stoppedCrew.id), orchestratorRuntime: null });
-  check("orchestrator desired: no active => false", noDesired.desired === false && noDesired.reason === "no-active-crews");
+  const desired = deriveWorkerAutoDesired({ manifests: all, workerAutoRuntime: null });
+  check("worker-auto desired: active orchestrated manifests => true", desired.desired === true && desired.crewIds.includes(manifestA.id) && desired.crewIds.includes(orchOnly.id) && desired.crewIds.length === 2);
+  check("worker-auto desired: source earliest active", desired.sourceCrewId === manifestA.id && desired.spec && desired.spec.harness === "opencode");
+  const stoppedDesired = deriveWorkerAutoDesired({ manifests: all, workerAutoRuntime: { desired: "stopped" } });
+  check("worker-auto desired: operator stop override", stoppedDesired.desired === false && stoppedDesired.reason === "operator-stop");
+  const budgetDesired = deriveWorkerAutoDesired({ manifests: all, workerAutoRuntime: { lanes: { workerAuto: { phase: "exhausted", reason: "budget" } } } });
+  check("worker-auto desired: budget exhausted => stop", budgetDesired.desired === false && budgetDesired.reason === "budget");
+  const noDesired = deriveWorkerAutoDesired({ manifests: all.filter((x) => x.id === stoppedCrew.id), workerAutoRuntime: null });
+  check("worker-auto desired: no active => false", noDesired.desired === false && noDesired.reason === "no-active-crews");
   cleanup(root);
 }
 

@@ -1,10 +1,14 @@
 # Changelog
 
+## 12.0.0
+
+Globally renamed `orchestrator` to `worker-auto` (agent/role name, CLI commands/flags, prompts, docs, specs, and filenames) to reinforce that the persistent lifecycle/approvals lane is a peer member of the crew.
+
 ## 11.8.0
 
-Orchestrator resilience supervisor control plane (Phases 0-3): durable crew manifests, OS service backends, provider-limit recovery, pool integration, and hardening.
+Worker-Auto resilience supervisor control plane (Phases 0-3): durable crew manifests, OS service backends, provider-limit recovery, pool integration, and hardening.
 
-- **Supervisor foundations & reconciler (Phases 0-1)**: Added durable crew/orchestrator manifests and runtime state, atomic lease/lock primitives, provider-failure classification and shared pause store, deterministic lifecycle planner, managed prompts, reconciler (`bin/lib/supervisor.js`), CLI (`supervisor run|status|complete|stop|resume|adopt|limits|clear-limit`), shared launch gate (`bin/lib/supervisor-launch.js`), and pool integration (`bin/lib/supervisor-pool.js`).
+- **Supervisor foundations & reconciler (Phases 0-1)**: Added durable crew/worker-auto manifests and runtime state, atomic lease/lock primitives, provider-failure classification and shared pause store, deterministic lifecycle planner, managed prompts, reconciler (`bin/lib/supervisor.js`), CLI (`supervisor run|status|complete|stop|resume|adopt|limits|clear-limit`), shared launch gate (`bin/lib/supervisor-launch.js`), and pool integration (`bin/lib/supervisor-pool.js`).
 - **Native OS service & reboot recovery (Phase 2)**: Added `bin/lib/service.js` with pure renderers and injectable-runner install/uninstall/status backends for Linux (`systemd`), macOS (`launchd`), and Windows (Task Scheduler + `.cmd` wrapper), wired `supervisor install|uninstall`, and added simulated-reboot and env-file tests.
 - **Hardening & security (Phase 3)**: Merged manifest quarantine warnings into reconciler/status output and added `test/crewbus.supervisor-hardening.mjs` covering corrupt manifests/pause files, lease loss, race merges, scope traversal rejection, env-file redaction, and service-artifact quoting.
 
@@ -54,7 +58,7 @@ CI trusted publishing, blog launch, and SEO/Pages deployment updates. No runtime
 
 Documentation accuracy and collaboration-layer positioning pass. No runtime behavior changes.
 
-- **CLI docs corrected**: `launch` no longer documents `--from`, `relay pair qr` documents `--from <orchestrator>`, RBAC tables use the real `group`/`relay` actions, and harness counts/qwen session capture now match the CLI.
+- **CLI docs corrected**: `launch` no longer documents `--from`, `relay pair qr` documents `--from <worker-auto>`, RBAC tables use the real `group`/`relay` actions, and harness counts/qwen session capture now match the CLI.
 - **Positioning aligned**: replaced DM-bus framing with the collaboration-layer/board model across `README.md`, `documentation.html`, `index.html`, `AGENTS.template.md`, and `docs/`.
 - **Portable docs**: converted absolute `file:///` links to relative paths and verified all anchors and internal links.
 
@@ -140,15 +144,15 @@ Kill robustness on Windows.
 
 ## 11.2.0
 
-Orchestrator model selection.
+Worker-Auto model selection.
 
-- `--orchestrator-model <m>` sets the model for the board orchestrator lane
+- `--worker-auto-model <m>` sets the model for the board worker-auto lane
   on `spawn`, `launch`, and `pool`. It applies when the lane is provisioned;
   a standing coordinator is reused with its boot-time model (same rule as
-  `--orchestrator-budget-*`).
+  `--worker-auto-budget-*`).
 - Without the flag, behavior is unchanged: spawn/launch use the first
   `--model` entry for the coordinator, and pool boots no coordinator.
-- The launch plan/RPC accepts `orchestratorModel`; local web launch and pool
+- The launch plan/RPC accepts `workerAutoModel`; local web launch and pool
   coordinator provisioning honor it.
 - Tests cover the spawn preview, launch plan, web/RPC dry-run, and invalid
   comma lists.
@@ -160,7 +164,7 @@ Per-worker models for spawned crews.
 - `--model` on `spawn`, `launch`, and `pool` now accepts a comma list
   (`--model a,b,c`) applied in worker order and cycled when there are more
   workers than models — the same semantics as `--harness`. A single value
-  keeps the previous apply-to-all behavior; the orchestrator lane uses the
+  keeps the previous apply-to-all behavior; the worker-auto lane uses the
   first model.
 - Wired through every boot path: CLI `spawn`/`pool`/`pool-resume`, `launch`
   (dry-run + live), the web/RPC `/api/launch`, and relay `/api/spawn`.
@@ -172,29 +176,29 @@ Per-worker models for spawned crews.
 
 ## 11.0.0
 
-Two-role control plane: every board has exactly one **orchestrator** and any
+Two-role control plane: every board has exactly one **worker-auto** and any
 number of **workers**.
 
 - **Breaking — roles collapsed**: `boss`, `admin`, `lead`, and `auditor` are
-  removed. Agent records carry `role` in `{orchestrator, worker}`; any other or
-  missing role reads as worker. The orchestrator is the single control-plane
+  removed. Agent records carry `role` in `{worker-auto, worker}`; any other or
+  missing role reads as worker. The worker-auto is the single control-plane
   identity (spawn/respawn/kill, approvals, groups, channels, ACLs, pairing,
   admin operations); workers keep send/inbox/ack/lock/artifacts/lessons and
   member-scoped channel posts.
 - **Breaking — `spawn` takes a brief and a count**: `crewbus spawn "brief"
   --count N` (positional or `--body`) is enough. `--from` is rejected (spawn
-  runs as the board orchestrator) and `--lead` is rejected (orchestrator
-  provisioning is always on). `--count 0` revives only the orchestrator.
-- `ensureOrchestrator` bootstraps the identity automatically on `spawn`,
-  `web`, and `serve`; `crewbus orchestrator init|show` exposes it explicitly.
-  Token lives at `logs/orchestrator.token`.
+  runs as the board worker-auto) and `--lead` is rejected (worker-auto
+  provisioning is always on). `--count 0` revives only the worker-auto.
+- `ensureWorkerAuto` bootstraps the identity automatically on `spawn`,
+  `web`, and `serve`; `crewbus worker-auto init|show` exposes it explicitly.
+  Token lives at `logs/worker-auto.token`.
 - Worker prompts, approvals, checkpoints, and respawn briefs pin to
-  `--to orchestrator`; sender type is `human|orchestrator|peer`.
+  `--to worker-auto`; sender type is `human|worker-auto|peer`.
 - `--lead-budget-tokens/--lead-budget-minutes` renamed to
-  `--orchestrator-budget-tokens/--orchestrator-budget-minutes`.
-- Relay `/api/spawn` and `/api/launch` run as the relay board's orchestrator;
+  `--worker-auto-budget-tokens/--worker-auto-budget-minutes`.
+- Relay `/api/spawn` and `/api/launch` run as the relay board's worker-auto;
   the relay secret or a device credential with `launch:spawn` is the auth
-  boundary. `/api/operator-creds` and dashboard launch use the orchestrator.
+  boundary. `/api/operator-creds` and dashboard launch use the worker-auto.
 - MCP RBAC mirrors the two-role model; unknown roles never gain control-plane
   powers.
 - Docs (RBAC, quickstart, lane model, approvals, verifier, crews, tenancy,
