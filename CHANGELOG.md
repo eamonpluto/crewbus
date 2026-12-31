@@ -1,5 +1,13 @@
 # Changelog
 
+## 11.8.0
+
+Orchestrator resilience supervisor control plane (Phases 0-3): durable crew manifests, OS service backends, provider-limit recovery, pool integration, and hardening.
+
+- **Supervisor foundations & reconciler (Phases 0-1)**: Added durable crew/orchestrator manifests and runtime state, atomic lease/lock primitives, provider-failure classification and shared pause store, deterministic lifecycle planner, managed prompts, reconciler (`bin/lib/supervisor.js`), CLI (`supervisor run|status|complete|stop|resume|adopt|limits|clear-limit`), shared launch gate (`bin/lib/supervisor-launch.js`), and pool integration (`bin/lib/supervisor-pool.js`).
+- **Native OS service & reboot recovery (Phase 2)**: Added `bin/lib/service.js` with pure renderers and injectable-runner install/uninstall/status backends for Linux (`systemd`), macOS (`launchd`), and Windows (Task Scheduler + `.cmd` wrapper), wired `supervisor install|uninstall`, and added simulated-reboot and env-file tests.
+- **Hardening & security (Phase 3)**: Merged manifest quarantine warnings into reconciler/status output and added `test/crewbus.supervisor-hardening.mjs` covering corrupt manifests/pause files, lease loss, race merges, scope traversal rejection, env-file redaction, and service-artifact quoting.
+
 ## 11.7.0
 
 opencode v2 support alongside v1, plus unattended-permission handling for Claude auto workers.
