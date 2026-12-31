@@ -41,7 +41,7 @@ const pBoard = buildSpawnPrompt({
   replyId: "msg-1", cwd: cwdUnit, root: rootUnit,
 });
 check("spawn prompt: pins --to orchestrator", pBoard.includes("crewbus send --from sec-1 --to orchestrator --reply msg-1"));
-check("spawn prompt: names the board orchestrator", pBoard.includes("the board orchestrator, which owns this crew"));
+check("spawn prompt: names the board orchestrator", pBoard.includes("the board orchestrator, peer for lifecycle & approvals"));
 check("spawn prompt: no boss/lead language", !/boss|\blead\b/i.test(pBoard));
 check("spawn prompt: verdicts name the orchestrator", pBoard.includes("only from orchestrator") && pBoard.includes("--subject \"approval:"));
 check("spawn prompt: checkpoints to orchestrator", pBoard.includes("--to orchestrator --reply msg-1 --checkpoint"));
@@ -71,7 +71,7 @@ check("orchestrator prompt: needs-by + overdue discipline", cOrch.includes("stam
 check("orchestrator prompt: never does the workers' work", cOrch.includes("Never: change the workers' mission text") && cOrch.includes("redo workers' work"));
 
 const cc = buildCrewContext({ name: "sec-1", orchestrator: ORCHESTRATOR_NAME, offTask: 0 });
-check("crew context: orchestrator is for approvals only", cc.join(" ").includes("orchestrator is for approvals and scope disputes only"));
+check("crew context: coordinates directly with owning group", cc.join(" ").includes("coordinate directly with the group that owns a thing"));
 
 // ---------------------------------------------------------------------------
 // Unit: provisioning mints + transfers + token file

@@ -381,7 +381,7 @@ export async function handleApiAck(d, body) {
 
 // Approval verdicts from the console (mirrors /api/ack: JSON-only,
 // token-checked POST handler). Any valid identity may answer — the
-// worker-side sender check (verdicts only from the named lead) is the real
+// worker-side sender check (verdicts only from the orchestrator) is the real
 // gate, NOT here. The verdict is posted as a DM reply (replyTo=request id,
 // to=requester) so it lands in the requester's inbox.
 export async function handleApiApprove(d, body) {

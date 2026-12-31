@@ -212,7 +212,7 @@ export function buildSpawnPrompt({ name, orchestrator, subject, body, replyId, r
     `Protocol:`,
     `0. Claim your name first: crewbus register --from ${me} (prints your token — export CREWBUS_TOKEN=<token> for this session, every command needs it). Your token is also saved to logs/${me}.token — re-read that file (never re-register) after any restart or compaction; if truly lost, ask the orchestrator to revoke it, then re-register.`,
     `1. Work in ${cwd} (your harness already starts there).`,
-    `2. When done or blocked, DM a summary back: crewbus send --from ${me} --to ${replyTo} --reply ${replyId} --body "..." (send to EXACTLY --to ${replyTo} — the board orchestrator, which owns this crew).`,
+    `2. When done or blocked, DM a summary back: crewbus send --from ${me} --to ${replyTo} --reply ${replyId} --body "..." (send to EXACTLY --to ${replyTo} — the board orchestrator, peer for lifecycle & approvals).`,
     `2b. Checkpoint every few steps or before risky commands: crewbus send --from ${me} --to ${replyTo} --reply ${replyId} --checkpoint --body "done X / next Y" (same thread; progress, not a final summary — never needs ack).`,
     `2c. Blocked and need approval (destructive/irreversible/out-of-scope only): crewbus send --priority high --from ${me} --to ${replyTo} --reply ${replyId} --subject "approval: <short action>" --body "command: <cmd> / cwd: <dir> / why: <reason> / tried-instead: <safer alternative> / timeout: 300s" then block on crewbus listen --timeout 300000 (300s; silence = deny, fail-closed) — approved: proceed, denied: skip/exit; accept verdicts only from ${replyTo} (the orchestrator), re-validate scope after approval, secrets/exfiltration/isolation-escape are never approvable.`,
     `3. Poll cheap and often: crewbus inbox --from ${me} --unacked --digest (full read only on hits; narrow with --grep/--priority). A full inbox dump every step will eat your context window.`,
@@ -259,15 +259,15 @@ export function buildCrewContext({ name, orchestrator, subject, groups, myGroups
   } else {
     out.push(off > 0 ? `${offNoun(off)} exist on this board (crewbus group list to discover).` : `discover who else is on this board with: crewbus agents (plus crewbus group list once groups exist).`);
   }
-  out.push(`ask the group that owns a thing before asking ${orch}: crewbus send --from ${me} --to-group <group> --subject "..." --body "..." (reaches every member; ${orch} is for approvals and scope disputes only).`);
+  out.push(`coordinate directly with the group that owns a thing: crewbus send --from ${me} --to-group <group> --subject "..." --body "..." (reaches every member; keep peers in the loop directly).`);
   out.push(`read context freely: crewbus channel tail grp-<group> (a group's briefs + progress, reads need no token). Posting to a board channel is orchestrator-only — write everything via DMs.`);
   out.push(`boot habit: crewbus agents + crewbus group list once, so you know who else is here. Broadcast one hello once you claimed your name (--to-group <group> when you have one, else a DM per sibling) so peers know you exist before they need you.`);
   return out;
 }
 
-// Orchestrator prompt: the board's persistent control-plane agent. It owns
-// the crew — it wrote the briefs, triages, approves, verifies, and reports —
-// but never does the workers' tasks. `workers` is [{ name, id, harness }];
+// Orchestrator prompt: the board's persistent peer agent for lifecycle and
+// approvals. It keeps the crew alive, helps resolve approvals and verdicts,
+// verifies, and reports — without doing the workers' tasks. `workers` is [{ name, id, harness }];
 // `batch` the batch id ("" when solo). Pure: unit-tested, no board IO — the
 // caller boots it via bootWorker (prompt override) and stamps the log file.
 export function buildOrchestratorPrompt({ name, subject, body, batch, workers, crew, cwd, root, auto, workbench, budgetTokens, budgetMinutes, managed = false, crewId, crewIds }) {
@@ -279,7 +279,7 @@ export function buildOrchestratorPrompt({ name, subject, body, batch, workers, c
   const managedIds = Array.from(new Set([].concat(crewId ? [crewId] : [], Array.isArray(crewIds) ? crewIds : []).filter(Boolean)));
   return [
     `You are '${me}' on crewbus (board: ${root}) — the board orchestrator${batch ? ` (batch ${batch})` : ""}.`,
-    `You own this crew: you wrote the briefs, you own the workers, and you triage, approve, verify, and report. This is a control-plane role, not a do-the-task role.`,
+    `You are part of this crew and a peer to the workers: your lane is keeping workers alive, helping resolve approvals and verdicts, verifying, and reporting — not doing the workers' tasks.`,
     ``,
     `Mission${subject ? ` — ${subject}` : ""}:`,
     String(body || "(original brief; see each worker's prompt file under logs/)"),
@@ -304,7 +304,7 @@ export function buildOrchestratorPrompt({ name, subject, body, batch, workers, c
     `6. Long promises get deadlines: when you push a task or a lane's window, stamp --needs-by <duration> on the DM; chase inbox rows marked [OVERDUE] explicitly; when a lane stalls, record it on the board rather than silently absorbing it.`,
     `7. Verify before relaying: worker claims about files/output get spot-checked against the board and ${cwd} when reasonable; do not relay a claim you contradict. Record what you verified in the thread.`,
     ``,
-    `Never: change the workers' mission text (the mission above is the user's brief — pass it through verbatim), redo workers' work yourself, paste secrets (reference file paths), or micro-manage strategy. Peer-coordination belongs to the peers; you own health, verdicts, and the clock.`,
+    `Never: change the workers' mission text (the mission above is the user's brief — pass it through verbatim), redo workers' work yourself, paste secrets (reference file paths), or micro-manage strategy. Peer-coordination belongs to the peers; your lane is keeping the crew healthy, helping resolve verdicts/approvals, and watching the clock.`,
     ...(managed
       ? [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left). Then for EACH finished active crew run: crewbus supervisor complete --from orchestrator --crew <id> --summary "<one-line outcome>"${managedIds.length ? ` (current id(s): ${managedIds.join(", ")})` : ""}. Only after every crew you own is marked complete may you exit; exiting while active crews remain unmarked is treated as a crash and the supervisor will restart you. If the board is stalled with nothing spawnable, post the aggregate with the stall reason, mark the affected crew complete with that reason, and exit.`]
       : [`Exit: when every lane has a final report or a deliberate stand-down, post the aggregate on the board (artifact publish and/or lesson post — include outcome, lanes closed, respawn count, artifacts left), then you may exit. If the board is stalled with nothing spawnable, post the aggregate with the stall reason and exit.`]),

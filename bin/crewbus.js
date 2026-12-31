@@ -3494,7 +3494,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
           workers: revive ? [] : recipients.map((name, i) => ({ name, id: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", harness: harnesses[i % harnesses.length] })),
           crew: crewFor(recipients[0], orchestratorTarget), cwd, root, auto, workbench: wbFor(recipients[0]),
         });
-        console.log(`--- orchestrator ---\nwould spawn ${ORCHESTRATOR_NAME} [${harnesses[0]}]${coordModel ? ` model ${coordModel}` : ""}${coordReasoning ? ` reasoning ${coordReasoning}` : ""} (persistent — owns this crew) cwd ${cwd} [board ${d.root}]`);
+        console.log(`--- orchestrator ---\nwould spawn ${ORCHESTRATOR_NAME} [${harnesses[0]}]${coordModel ? ` model ${coordModel}` : ""}${coordReasoning ? ` reasoning ${coordReasoning}` : ""} (persistent — lifecycle & approvals peer) cwd ${cwd} [board ${d.root}]`);
         console.log(`--- orchestrator prompt (preview) ---\n${coordPreview}`);
       }
     }
@@ -3564,7 +3564,7 @@ if (orchestratorBudgetMinutesRaw !== undefined && !(orchestratorBudgetMinutes > 
       budgetTokens: orchestratorBudgetTokens, budgetMinutes: orchestratorBudgetMinutes,
     });
     if (provision.action === "created" && provision.pid) {
-      console.log(`orchestrator provisioned: lane '${provision.orchestratorName}' (owns this crew), pid ${provision.pid} (persistent, ${coordHarness}${coordModel ? `, model ${coordModel}` : ""}${coordReasoning ? `, reasoning ${coordReasoning}` : ""}) log ${provision.logPath} [board ${d.root}]`);
+      console.log(`orchestrator provisioned: lane '${provision.orchestratorName}' (lifecycle & approvals peer), pid ${provision.pid} (persistent, ${coordHarness}${coordModel ? `, model ${coordModel}` : ""}${coordReasoning ? `, reasoning ${coordReasoning}` : ""}) log ${provision.logPath} [board ${d.root}]`);
       if (provision.token) console.log(`orchestrator token (set CREWBUS_TOKEN=${provision.token} to act as '${provision.orchestratorName}'): also saved to logs/${provision.orchestratorName}.token`);
     } else if (provision.action === "created") {
       console.log(`orchestrator provisioned with a caveat: ${provision.reason} [board ${d.root}]`);
