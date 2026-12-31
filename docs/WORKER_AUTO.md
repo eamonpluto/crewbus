@@ -11,6 +11,7 @@
 - The single control-plane agent on each board.
 - Automatically provisioned on spawn/launch as `worker-auto`.
 - Governs worker lifecycles, approvals, pairing, and task pooling.
-- Proposed deterministic supervisor/autostart/reboot recovery model:
-  [`WORKER_AUTO_RESILIENCE_SPEC.md`](WORKER_AUTO_RESILIENCE_SPEC.md) (design,
-  not yet implemented).
+- Freehand harness specification (two-tier outer-harness + native `freehand`
+  driver): [`WORKER_AUTO_RESILIENCE_SPEC.md`](WORKER_AUTO_RESILIENCE_SPEC.md).
+  In outer-harness mode (subscription CLIs), inner CLIs still inject their own
+  system prompt, built-in tools, and compaction threshold.

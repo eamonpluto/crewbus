@@ -9,7 +9,7 @@ import {
   PROVIDER_FAILURE_CLASSES,
 } from "./supervisor-constants.js";
 
-const STRUCTURED_HARNESSES = new Set(["opencode", "claude", "codex", "grok", "qwen", "deepseek"]);
+const STRUCTURED_HARNESSES = new Set(["opencode", "claude", "codex", "grok", "qwen", "deepseek", "freehand"]);
 const BOOT_MARKER_RE = /^#\s*crewbus\b.*\b(?:boot|respawn|restart|managed)\b/i;
 
 function asString(v) {

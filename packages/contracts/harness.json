@@ -130,6 +130,26 @@
       "reasoning": "generated --patch overlay row config.reasoningEffort (reasoning-only uses default model deepseek-flash)",
       "spawnArgs": "--profile headless [--patch <project>] [--patch <model/reasoning overlay>] --json --permission-mode <mode> --approval-policy <policy> < brief",
       "resumeArgs": "--profile headless [--patch <project>] [--patch <model/reasoning overlay>] --json --permission-mode <mode> --approval-policy <policy> --session-id <id> < catchup"
+    },
+    {
+      "driver": "freehand",
+      "displayName": "Freehand (Direct API)",
+      "binary": "node",
+      "versionProbe": ["--version"],
+      "briefDelivery": "file",
+      "sessionCapture": "preassigned",
+      "sessionKeys": [],
+      "resume": true,
+      "capabilities": { "jsonLog": false, "preassign": true, "compactionHook": "none", "autoModes": ["direct-api"] },
+      "permissionMap": {
+        "supervised": "host-enforced (scrubChildEnv + worktree)",
+        "autoEdits": "host-enforced (scrubChildEnv + worktree)",
+        "auto": "host-enforced (scrubChildEnv + worktree)",
+        "full": "host-enforced (scrubChildEnv + worktree)"
+      },
+      "reasoning": "provider-native model selection",
+      "spawnArgs": "bin/lib/freehand.js --session <dir> --prompt-file <brief> [--provider <openai|anthropic>] [--model <model>] [--api-base <url>] [--api-key-env <ENV>] [--max-turns <n>]",
+      "resumeArgs": "bin/lib/freehand.js --session <dir> --resume --prompt-file <catchup> [--provider <openai|anthropic>] [--model <model>] [--api-base <url>] [--api-key-env <ENV>] [--max-turns <n>]"
     }
   ]
 }

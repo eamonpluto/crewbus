@@ -195,9 +195,19 @@ export function parseAllowEnv(raw) { // line 4078
   return String(raw).split(",").map((s) => String(s).trim()).filter(Boolean).join(",");
 }
 
-export function buildSpawnPrompt({ name, workerAuto, subject, body, replyId, rev, cwd, root, crew, workbench }) { // line 4090
+export function buildSpawnPrompt({ name, workerAuto, subject, body, replyId, rev, cwd, root, crew, workbench, promptMode }) { // line 4090
   const me = String(name || "you");
   const replyTo = String(workerAuto || WORKER_AUTO_NAME);
+  if (promptMode === "minimal") {
+    return [
+      `You are '${me}' on crewbus (board: ${root}).`,
+      `Workspace: ${cwd}. Token file: logs/${me}.token (set CREWBUS_TOKEN).`,
+      `Meter: crewbus meter --from ${me}. Logs: ${root}/logs/${me}-*.log.`,
+      replyId ? `Reply target: --to ${replyTo} --reply ${replyId}.` : `Reply target: --to ${replyTo}.`,
+      ``,
+      subject ? `${subject}\n${body}` : String(body || ""),
+    ].join("\n");
+  }
   const crewLines = Array.isArray(crew) ? crew.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   const wbLines = Array.isArray(workbench) ? workbench.map((l) => String(l)).filter((s) => s.trim() !== "") : [];
   return [
@@ -751,8 +761,20 @@ function opencodeModelWithReasoning(model, reasoning) {
   return `${hash === -1 ? s : s.slice(0, hash)}#${String(reasoning)}`;
 }
 
-export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // line 4114
+export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv }) { // line 4114
   const quoteFree = (s) => String(s).replace(/"/g, "'");
+  if (harness === "freehand") {
+    const freehandScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "freehand.js");
+    const sessionDir = path.join(root || cwd || process.cwd(), "worker-sessions", String(name || "worker"), "freehand");
+    const fargs = [freehandScript, "--session", sessionDir, "--cwd", cwd || process.cwd()];
+    if (promptPath) fargs.push("--prompt-file", promptPath);
+    if (provider) fargs.push("--provider", String(provider));
+    if (model) fargs.push("--model", String(model));
+    if (apiBase) fargs.push("--api-base", String(apiBase));
+    if (apiKeyEnv) fargs.push("--api-key-env", String(apiKeyEnv));
+    if (maxTurns !== undefined) fargs.push("--max-turns", String(maxTurns));
+    return { exe: process.execPath, args: fargs, shell: false, env: { FREEHAND_SESSION: sessionDir } };
+  }
   const comboErr = reasoningTargetError(harness, reasoning, model);
   if (comboErr) throw new Error(comboErr);
   if (harness === "opencode") {
@@ -898,7 +920,11 @@ export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurn
 // cannot combine with --resume), codex `exec <parent opts> resume <id>`
 // (parent options precede the subcommand), grok `-r`, agy `--conversation`,
 // cursor `--resume`, deepseek `--session-id`. File/stdin plumbing mirrors buildSpawnTarget.
-export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId }) { // respawn slice 2
+export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv }) { // respawn slice 2
+  if (harness === "freehand") {
+    const base = buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, provider, apiBase, apiKeyEnv });
+    return sessionId ? { ...base, args: [...base.args, "--resume"] } : base;
+  }
   // No captured session id (the respawn --fresh fallback when a
   // harness id could not be captured): plain fresh boot of the catch-up
   // brief — the same command shape as spawn.
@@ -921,7 +947,7 @@ export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTu
     : harness === "qwen" ? ["--resume", sessionId]
     : harness === "deepseek" ? ["--session-id", sessionId]
     : null;
-  if (!flag) fail(`unknown --harness "${harness}" (want opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek)`);
+  if (!flag) fail(`unknown --harness "${harness}" (want opencode|claude|codex|grok|antigravity|cursor|qwen|deepseek|freehand)`);
   return { ...t, args: [...t.args, ...flag] };
 }
 
@@ -980,7 +1006,7 @@ function cleanSessionId(raw) {
 
 // Harness driver allowlist (mirrors packages/contracts/harness.json drivers;
 // unknown values are omitted, never invented).
-export const KNOWN_HARNESS_DRIVERS = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"];
+export const KNOWN_HARNESS_DRIVERS = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek", "freehand"];
 
 export function cleanHarnessDriver(raw) {
   const s = String(raw === undefined || raw === null ? "" : raw).trim().toLowerCase();
@@ -1839,6 +1865,25 @@ export function workerStatus(d, name, lines) { // line 4381
     const pastDeadline = doc.deadlineAt ? Date.now() > Date.parse(doc.deadlineAt) : false;
     budget = { tokensEst, budgetTokens: doc.budgetTokens ?? null, budgetMinutes: doc.budgetMinutes ?? null, elapsedMin, deadlineAt: doc.deadlineAt || null, overTokens, overMinutes, pastDeadline, exceeded: !!(overTokens || overMinutes || pastDeadline) };
   }
+  // Freehand-style self-readable meter: always computed even when unbudgeted.
+  // Prefers exact counters from <session>/freehand/meter.json for Tier 2 freehand workers.
+  let meter = null;
+  const freehandMeterPath = path.join(d.root, "worker-sessions", name, "freehand", "meter.json");
+  try {
+    if (fs.existsSync(freehandMeterPath)) {
+      const exact = readJson(freehandMeterPath);
+      if (exact && typeof exact === "object") {
+        meter = { source: "freehand", ...exact };
+      }
+    }
+  } catch {}
+  if (!meter) {
+    const tokensEst = Math.floor((logSize || 0) / 4);
+    const sinceStr = doc.budgetSince || doc.spawnedAt;
+    const sinceMs = sinceStr ? Date.parse(sinceStr) : NaN;
+    const elapsedMin = Number.isNaN(sinceMs) ? null : Number(Math.max(0, (Date.now() - sinceMs) / 60000).toFixed(3));
+    meter = { source: "estimated", tokensEst, elapsedMin };
+  }
   const driver = cleanHarnessDriver(doc.spawnedHarness) || cleanHarnessDriver(ws && ws.harness) || undefined;
     return {
       name, known: true, pid: pid || null, alive, aliveVerified, pidStale, spawnedBy: doc.spawnedBy || null,
@@ -1851,7 +1896,7 @@ export function workerStatus(d, name, lines) { // line 4381
       logIdleMs: logMtimeMs !== null ? Math.max(0, Date.now() - logMtimeMs) : null,
     lifetime: doc.spawnedLifetime || "oneshot",
     worktree: doc.spawnedWorktree || null, branch: doc.spawnedBranch || null,
-    lastSeen: doc.lastSeen || null, reply, acked, logPath, tail, budget,
+    lastSeen: doc.lastSeen || null, reply, acked, logPath, tail, budget, meter,
   };
 }
 

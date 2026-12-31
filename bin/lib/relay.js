@@ -200,7 +200,7 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
     return s;
   }).filter(Boolean);
   if (harnesses.length === 0) harnesses.push("opencode");
-  const validHarnesses = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"];
+  const validHarnesses = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek", "freehand"];
   for (const h of harnesses) {
     if (!validHarnesses.includes(h)) {
       throw webErr(400, `unknown harness "${h}" (want ${validHarnesses.join("|")})`);
@@ -208,9 +208,9 @@ export async function remoteSpawn(d, a, serveOpts) { // line 6770
   }
   let harness = harnesses.join(",");
   const cmd = cleanOpt(a.cmd);
-  const maxTurns = a.maxTurns === undefined || a.maxTurns === null || String(a.maxTurns).trim() === "" ? ((harness === "claude" || harness === "grok" || harness === "qwen") ? 50 : undefined) : Number(a.maxTurns);
+  const maxTurns = a.maxTurns === undefined || a.maxTurns === null || String(a.maxTurns).trim() === "" ? ((harness === "claude" || harness === "grok" || harness === "qwen" || harness === "freehand") ? 50 : undefined) : Number(a.maxTurns);
   if (maxTurns !== undefined && !(maxTurns > 0)) throw webErr(400, "maxTurns must be a positive number");
-  if (maxTurns !== undefined && harness !== "claude" && harness !== "grok" && harness !== "qwen") throw webErr(400, `maxTurns only applies to claude/grok/qwen (got ${harness})`);
+  if (maxTurns !== undefined && harness !== "claude" && harness !== "grok" && harness !== "qwen" && harness !== "freehand") throw webErr(400, `maxTurns only applies to claude/grok/qwen/freehand (got ${harness})`);
   const allowTools = cleanOpt(a.allowTools);
   if (allowTools !== undefined && harness !== "claude") throw webErr(400, `allowTools only applies to claude (got ${harness})`);
   const body = cleanStr(a.body);

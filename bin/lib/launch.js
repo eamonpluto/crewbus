@@ -32,6 +32,7 @@ export const LAUNCH_DRIVER_FALLBACK = [
   { driver: "cursor", displayName: "Cursor", binary: "cursor-agent", briefDelivery: "inline", sessionCapture: "none", resume: false, spawnArgs: "cursor-agent -p --force --trust \"<brief>\"", resumeArgs: "unsupported (id lives in stream-json)" },
   { driver: "qwen", displayName: "Qwen Code", binary: "qwen", briefDelivery: "inline", sessionCapture: "preassigned", resume: true, spawnArgs: "--output-format json -y --approval-mode yolo \"<brief>\"", resumeArgs: "--resume <id> \"<catchup>\"" },
   { driver: "deepseek", displayName: "DeepSeek Harness", binary: "dsh", briefDelivery: "stdin", sessionCapture: "log", resume: true, spawnArgs: "--profile headless --json <mode flags> < brief", resumeArgs: "--profile headless --json <mode flags> --session-id <id> < catchup" },
+  { driver: "freehand", displayName: "Freehand (Direct API)", binary: "node", briefDelivery: "file", sessionCapture: "preassigned", resume: true, spawnArgs: "bin/lib/freehand.js --session <dir> --prompt-file <brief>", resumeArgs: "bin/lib/freehand.js --session <dir> --resume --prompt-file <catchup>" },
 ];
 // Resolve the driver table: contracts file wins, fallback otherwise.
 export function launchDrivers() {

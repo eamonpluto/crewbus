@@ -30,7 +30,7 @@ const check = (label, cond) => {
 };
 
 // ---- lib: drivers table ----
-check("drivers: 8 entries", launchDrivers().length === 8);
+check("drivers: 9 entries", launchDrivers().length === 9);
 check("drivers: all names", ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"].every((n) => launchDrivers().some((d) => d.driver === n)));
 const dsDriver = launchDrivers().find((d) => d.driver === "deepseek");
 check("drivers: deepseek row", dsDriver && dsDriver.binary === "dsh" && dsDriver.briefDelivery === "stdin" && dsDriver.resume === true);
@@ -42,7 +42,7 @@ check("probe: missing reports found=false", probe.found === false && probe.detai
 
 // ---- lib: detect shape ----
 const rows = detectHarnessBinaries();
-check("detect: 8 rows", rows.length === 8);
+check("detect: 9 rows", rows.length === 9);
 check("detect: rows carry brief+resume", rows.every((r) => r.briefDelivery && typeof r.resume === "boolean"));
 
 // ---- lib: plan validation ----
@@ -95,7 +95,7 @@ check("advertise: shape", (() => { const a = advertiseEnv({ envId: "e", routes: 
 
 // ---- lib: wizard parsers (pure, no TTY needed) ----
 const menuRows = detectHarnessBinaries();
-check("wizard: menu lists 8 drivers", formatHarnessMenu(menuRows).split("\n").length === 8);
+check("wizard: menu lists 9 drivers", formatHarnessMenu(menuRows).split("\n").length === 9);
 check("wizard: harness by number", parseHarnessChoice(menuRows, "2") === menuRows[1].driver);
 check("wizard: harness by name (case-insensitive)", parseHarnessChoice(menuRows, "CLAUDE") === "claude");
 check("wizard: harness by display name", parseHarnessChoice(menuRows, menuRows[0].displayName) === menuRows[0].driver);
@@ -113,8 +113,8 @@ check("wizard: @path is file ref", isBodyFileRef("@brief.md") === true && isBody
 const board = fs.mkdtempSync(path.join(os.tmpdir(), "cb-launch-"));
 const env = { ...process.env, CREWBUS_DIR: board };
 const run = (args) => execFileSync("node", [CLI, ...args], { env, cwd: os.tmpdir(), stdio: ["ignore", "pipe", "pipe"] }).toString();
-check("cli: harnesses lists 8", run(["harnesses"]).split("\n").filter((l) => l.includes("file") || l.includes("stdin") || l.includes("inline")).length === 8);
-check("cli: harnesses --json parses", JSON.parse(run(["harnesses", "--json"])).length === 8);
+check("cli: harnesses lists 9", run(["harnesses"]).split("\n").filter((l) => l.includes("file") || l.includes("stdin") || l.includes("inline")).length === 9);
+check("cli: harnesses --json parses", JSON.parse(run(["harnesses", "--json"])).length === 9);
 
 // ---- CLI: launch dry-run (boots nothing) ----
 const dry = run(["launch", "--harness", "grok", "--body", "audit scope", "--dry-run"]);

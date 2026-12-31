@@ -1505,7 +1505,7 @@ function installOpencodeFiles(cwd, force) {
 // marker dirs (.opencode/.claude/.codex/.agents/.grok/.cursor/.dsh). No markers at all
 // keeps the legacy default (opencode) so existing checkouts don't change.
 
-const HARNESSES = ["opencode", "claude", "codex", "antigravity", "grok", "cursor", "qwen", "deepseek"];
+const HARNESSES = ["opencode", "claude", "codex", "antigravity", "grok", "cursor", "qwen", "deepseek", "freehand"];
 const HARNESS_MARKERS = {
   opencode: ".opencode",
   claude: ".claude",
@@ -3310,14 +3310,14 @@ function cmdSpawn(args) {
     return s;
   }).filter(Boolean);
   if (harnesses.length === 0) harnesses.push("opencode");
-  const validDrivers = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"];
+  const validDrivers = ["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek", "freehand"];
   for (const h of harnesses) {
     if (!validDrivers.includes(h)) fail(`unknown --harness "${h}" (want ${validDrivers.join("|")})`);
   }
   const harness = harnesses.join(",");
   const maxTurns = getFlag(args, "--max-turns");
   if (maxTurns !== undefined && !(Number(maxTurns) > 0)) fail("--max-turns must be a positive number");
-  if (maxTurns !== undefined && !harnesses.some((h) => h === "claude" || h === "grok" || h === "qwen")) fail(`--max-turns only applies to claude/grok/qwen (got --harness ${harness})`);
+  if (maxTurns !== undefined && !harnesses.some((h) => h === "claude" || h === "grok" || h === "qwen" || h === "freehand")) fail(`--max-turns only applies to claude/grok/qwen/freehand (got --harness ${harness})`);
   // Default budget so unattended workers terminate: 50 turns for claude/grok/qwen.
   const maxTurnsNum = maxTurns === undefined ? undefined : Number(maxTurns);
   const allowTools = getFlag(args, "--allow-tools");
@@ -3484,21 +3484,28 @@ if (workerAutoBudgetMinutesRaw !== undefined && !(workerAutoBudgetMinutes > 0)) 
   const at = new Date().toISOString();
   const logDir = path.join(d.root, "logs");
   if (!dry) fs.mkdirSync(logDir, { recursive: true });
-  const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")) };
+  const promptMode = getFlag(args, "--prompt-mode");
+  const provider = getFlag(args, "--provider");
+  const apiBase = getFlag(args, "--api-base");
+  const apiKeyEnv = getFlag(args, "--api-key-env");
+  const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")), promptMode, provider, apiBase, apiKeyEnv };
   if (dry) {
     // Preview only: nothing touches the board (ids below are illustrative).
     const previewBatch = !revive && recipients.length > 1 ? newId("batch") : undefined;
     if (!revive) {
       recipients.forEach((to, i) => {
         const driver = harnesses[i % harnesses.length];
-        const itemMaxTurns = maxTurnsNum !== undefined ? maxTurnsNum : ((driver === "claude" || driver === "grok" || driver === "qwen") ? 50 : undefined);
-        const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined };
-        const previewPrompt = buildSpawnPrompt({ name: to, workerAuto: workerAutoTarget, subject, body: body.trim(), replyId: previewBatch || "msg-<id>", rev, cwd, root, crew: crewFor(to, workerAutoTarget), workbench: wbFor(to) });
+        const itemMaxTurns = maxTurnsNum !== undefined ? maxTurnsNum : ((driver === "claude" || driver === "grok" || driver === "qwen" || driver === "freehand") ? 50 : undefined);
+        const itemPromptMode = promptMode || (driver === "freehand" ? "minimal" : undefined);
+        const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined, promptMode: itemPromptMode };
+        const previewPrompt = buildSpawnPrompt({ name: to, workerAuto: workerAutoTarget, subject, body: body.trim(), replyId: previewBatch || "msg-<id>", rev, cwd, root, crew: crewFor(to, workerAutoTarget), workbench: wbFor(to), promptMode: itemPromptMode });
         const t = buildSpawnTarget({ ...itemSpawnOpts, name: to, promptPath: `<logs>/${to}-<stamp>.prompt.md`, prompt: previewPrompt });
         const wtNote = worktreePrefix !== undefined ? ` worktree ../${to}-<stamp> (branch ${worktreePrefix}/${to}-<stamp>)` : branchPrefix !== undefined ? ` branch ${branchPrefix}/${to}-<stamp>` : "";
         console.log(`would spawn ${to} [${driver}] (${lifetime}) cwd ${cwd}${wtNote} cmd: ${formatSpawnCmd(t)} [board ${d.root}]`);
       });
-      console.log(`--- prompt (first worker) ---\n${buildSpawnPrompt({ name: recipients[0], workerAuto: workerAutoTarget, subject, body: body.trim(), replyId: previewBatch || "msg-<id>", rev, cwd, root, crew: crewFor(recipients[0], workerAutoTarget), workbench: wbFor(recipients[0]) })}`);
+      const firstDriver = harnesses[0];
+      const firstPromptMode = promptMode || (firstDriver === "freehand" ? "minimal" : undefined);
+      console.log(`--- prompt (first worker) ---\n${buildSpawnPrompt({ name: recipients[0], workerAuto: workerAutoTarget, subject, body: body.trim(), replyId: previewBatch || "msg-<id>", rev, cwd, root, crew: crewFor(recipients[0], workerAutoTarget), workbench: wbFor(recipients[0]), promptMode: firstPromptMode })}`);
     } else {
       console.log(`worker-auto-revive: would ONLY provision/reuse the worker-auto on the '${workerAutoTarget}' lane (0 workers, no DMs delivered) [board ${d.root}]`);
     }
@@ -8022,8 +8029,8 @@ async function cmdPool(args) {
   if (!HARNESSES.includes(harness)) fail(`unknown --harness "${harness}"`);
   const maxTurnsFlag = getFlag(args, "--max-turns");
   if (maxTurnsFlag !== undefined && !(Number(maxTurnsFlag) > 0)) fail("--max-turns must be a positive number");
-  if (maxTurnsFlag !== undefined && harness !== "claude" && harness !== "grok" && harness !== "qwen") fail(`--max-turns only applies to claude/grok/qwen (got --harness ${harness})`);
-  const maxTurnsNum = maxTurnsFlag === undefined ? ((harness === "claude" || harness === "grok" || harness === "qwen") ? 50 : undefined) : Number(maxTurnsFlag);
+  if (maxTurnsFlag !== undefined && harness !== "claude" && harness !== "grok" && harness !== "qwen" && harness !== "freehand") fail(`--max-turns only applies to claude/grok/qwen/freehand (got --harness ${harness})`);
+  const maxTurnsNum = maxTurnsFlag === undefined ? ((harness === "claude" || harness === "grok" || harness === "qwen" || harness === "freehand") ? 50 : undefined) : Number(maxTurnsFlag);
   const modelRaw = getFlag(args, "--model");
   // Per-worker models cycle by queue order, same as spawn/launch.
   const models = parseModelList(modelRaw);
@@ -8588,6 +8595,29 @@ function cmdUpdate(args) {
   console.log(`updated to ${want} from ${installedFrom} — this process is still the old code: restart your terminal (and any crewbus web/serve/listen processes), then re-run init --force in your projects to refresh harness wiring [board n/a]`);
 }
 
+function cmdMeter(args) {
+  const root = boardDir(args);
+  const d = requireBoard(root);
+  const agent = getFlag(args, "--from") || process.env.CREWBUS_AGENT || "";
+  if (!agent) fail("missing --from <agent> (or set CREWBUS_AGENT)");
+  const jsonOut = args.includes("--json");
+  const st = workerStatus(d, agent, 0);
+  const meter = st.meter || { source: "estimated", tokensEst: 0, elapsedMin: null };
+  const payload = { agent, known: !!st.known, driver: st.driver || null, budget: st.budget || null, meter };
+  if (jsonOut) {
+    console.log(JSON.stringify(payload, null, 2));
+    return;
+  }
+  if (meter.source === "freehand") {
+    const mins = typeof meter.elapsedMin === "number" ? meter.elapsedMin.toFixed(1) : "0.0";
+    const cost = typeof meter.costUsd === "number" ? meter.costUsd.toFixed(4) : "0.0000";
+    console.log(`[harness] turn ${meter.turn || 0} | context ${meter.contextTokens || 0} tokens | total in ${meter.inputTokens || 0} (cached ${meter.cachedTokens || 0}) out ${meter.outputTokens || 0} | $${cost} | ${mins} min elapsed`);
+  } else {
+    const mins = typeof meter.elapsedMin === "number" ? meter.elapsedMin.toFixed(1) : "n/a";
+    console.log(`[meter] ${agent} | est tokens ${meter.tokensEst || 0} | ${mins} min elapsed (source: estimated)`);
+  }
+}
+
 async function main() {
   const [, , cmd, ...rest] = process.argv;
   if (REMOVED.has(cmd)) {
@@ -8621,6 +8651,7 @@ async function main() {
     case "harnesses": return cmdHarnesses(rest);
     case "spawn-kill": return await cmdSpawnKill(rest);
     case "spawn-status": return cmdSpawnStatus(rest);
+    case "meter": return cmdMeter(rest);
     case "respawn": return await cmdRespawn(rest);
     case "stop": return await cmdStop(rest);
     case "token": return cmdToken(rest);

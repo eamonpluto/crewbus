@@ -65,7 +65,7 @@ export const POLICY_LIMITS = Object.freeze({
 export const MAX_BACKOFF_ARRAY = 16;
 export const MAX_BACKOFF_MS = 7 * 24 * 3600 * 1000;
 
-export const SUPPORTED_HARNESSES = Object.freeze(["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek"]);
+export const SUPPORTED_HARNESSES = Object.freeze(["opencode", "claude", "codex", "grok", "antigravity", "cursor", "qwen", "deepseek", "freehand"]);
 export const HARNESS_DEFAULT_SCOPE = Object.freeze({
   claude: "anthropic",
   codex: "openai",
@@ -75,7 +75,7 @@ export const HARNESS_DEFAULT_SCOPE = Object.freeze({
   qwen: "qwen",
   deepseek: "deepseek",
 });
-export const MODEL_AGNOSTIC_HARNESSES = Object.freeze(["opencode"]);
+export const MODEL_AGNOSTIC_HARNESSES = Object.freeze(["opencode", "freehand"]);
 export const QUOTA_SCOPE_RE = /^[a-z0-9._:-]{1,64}$/;
 
 export const LEASE_DIR_TTL_MS = 15000;

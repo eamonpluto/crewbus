@@ -891,6 +891,7 @@ details.tech-details summary { cursor: pointer; font-weight: 500; user-select: n
           <option value="grok">Grok</option>
           <option value="qwen">Qwen</option>
           <option value="deepseek">DeepSeek</option>
+          <option value="freehand">Freehand (Direct API)</option>
         </select>
       </div>
 

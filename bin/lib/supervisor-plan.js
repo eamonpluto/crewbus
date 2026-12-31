@@ -13,7 +13,7 @@ import {
 import { sanitizeProviderMessage } from "./provider-errors.js";
 
 // Harnesses that support session resume (mirrors packages/contracts/harness.json).
-export const RESUME_HARNESSES = Object.freeze(["opencode", "claude", "codex", "grok", "qwen", "deepseek"]);
+export const RESUME_HARNESSES = Object.freeze(["opencode", "claude", "codex", "grok", "qwen", "deepseek", "freehand"]);
 
 const TERMINAL_PHASES = new Set(["completed", "stopped", "exhausted", "needs_attention"]);
 const POOL_DONE_PHASES = new Set(["completed", "exited", "stopped"]);

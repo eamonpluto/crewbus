@@ -74,7 +74,7 @@ const webAt = await web.waitFor(/crewbus web at http:\/\/(\S+)/);
 const webBase = `http://${webAt[1]}`;
 
 const harn = await httpCall(webBase, "GET", "/api/harnesses");
-check("web: GET /api/harnesses 200 x8", harn.status === 200 && Array.isArray(harn.json) && harn.json.length === 8);
+check("web: GET /api/harnesses 200 x9", harn.status === 200 && Array.isArray(harn.json) && harn.json.length === 9);
 check("web: harnesses carry brief+resume", Array.isArray(harn.json) && harn.json.every((r) => r.briefDelivery && typeof r.resume === "boolean"));
 check("web: harnesses include deepseek dsh", Array.isArray(harn.json) && harn.json.some((r) => r.driver === "deepseek" && r.binary === "dsh" && r.briefDelivery === "stdin"));
 
@@ -175,7 +175,7 @@ const rRoutes = await httpCall(relayBase, "GET", "/api/routes");
 check("relay: GET /api/routes carries hints", rRoutes.status === 200 && Array.isArray(rRoutes.json.advertisedRoutes) && rRoutes.json.advertisedRoutes.length === 2);
 
 const rHarn = await httpCall(relayBase, "GET", "/api/harnesses");
-check("relay: GET /api/harnesses 200 x8", rHarn.status === 200 && Array.isArray(rHarn.json) && rHarn.json.length === 8 && rHarn.json.some((r) => r.driver === "deepseek"));
+check("relay: GET /api/harnesses 200 x9", rHarn.status === 200 && Array.isArray(rHarn.json) && rHarn.json.length === 9 && rHarn.json.some((r) => r.driver === "deepseek"));
 
 const hz = await httpCall(relayBase, "GET", "/healthz");
 check("relay: /healthz carries advertisedRoutes", hz.status === 200 && Array.isArray(hz.json.advertisedRoutes) && hz.json.advertisedRoutes.length === 2);

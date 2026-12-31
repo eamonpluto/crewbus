@@ -31,7 +31,7 @@ Every board operates with a two-role security and operational hierarchy:
    - May send direct messages, read inboxes, post to authorized member channels (`grp-<group>`), record artifacts, and request approvals.
    - Blocked (fail-closed 403) from executing control-plane commands.
 
-> **Proposed process resilience (design, not yet implemented):** a deterministic per-board supervisor daemon with durable crew manifests, native OS service autostart (systemd, launchd, Task Scheduler), and reboot reconciliation is specified in [`WORKER_AUTO_RESILIENCE_SPEC.md`](WORKER_AUTO_RESILIENCE_SPEC.md), with an ordered checklist in [`WORKER_AUTO_RESILIENCE_TASKS.md`](WORKER_AUTO_RESILIENCE_TASKS.md).
+> **Freehand harness:** Crewbus supports a two-tier Freehand harness — outer-harness mode (with `crewbus meter`, `--prompt-mode minimal`, and raw log memory) plus the zero-dependency native `freehand` direct-API driver (`bin/lib/freehand.js`) — specified in [`WORKER_AUTO_RESILIENCE_SPEC.md`](WORKER_AUTO_RESILIENCE_SPEC.md), with the task checklist in [`WORKER_AUTO_RESILIENCE_TASKS.md`](WORKER_AUTO_RESILIENCE_TASKS.md).
 
 ### 2.2 Frozen Contracts (`packages/contracts/`)
 The control plane is governed by frozen version 1 contracts:

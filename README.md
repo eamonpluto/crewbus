@@ -685,7 +685,7 @@ More docs: `docs/QUICKSTART.md` (5 min), `docs/TROUBLESHOOTING.md`
 `docs/SPLIT.md` (module map) + `docs/CONTROL_PLANE_SPEC.md` (control-plane
 spec: launch wizard, dashboard AppRoot, desktop/mobile shells) +
 `docs/WORKER_AUTO_RESILIENCE_SPEC.md` + `docs/WORKER_AUTO_RESILIENCE_TASKS.md`
-(proposed supervisor/reboot-resilience design and implementation checklist) +
+(Freehand harness design, native driver, and implementation checklist) +
 `docs/VERSION_SKEW.md` (relay capability matrix) + `docs/DESKTOP_SPIKE.md`
 `apps/mobile/README.md`
 (shell builds).
@@ -766,7 +766,7 @@ primaries by weight (`serve --weight`, `crew survey`, `crew dispatch`
 ## Publishing (maintainer)
 
 ```powershell
-npm test          # all 27 suites must pass
+npm test          # all 28 suites must pass
 npm run pack:check
 # publish both registries via GitHub Actions -> "Publish" (workflow_dispatch or a v* tag)
 # local fallback (needs publish credentials):
