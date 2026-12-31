@@ -1188,7 +1188,7 @@ const secRun = (a, extra) => {
 secRun(["init", "--harness", "opencode"]);
 const secOrchOut = secRun(["worker-auto", "init"]);
 const secOrchTok = (secOrchOut.match(/token (abt-[0-9a-f]+)/) || [])[1];
-if (secOrchTok) secTok.workerAuto = secOrchTok;
+if (secOrchTok) secTok["worker-auto"] = secOrchTok;
 secRun(["register", "--from", "sec1"]);
 const secDoc = JSON.parse(fs.readFileSync(path.join(secBoard, "agents", "sec1.json"), "utf8"));
 check("tokens stored hashed, never plaintext", !secDoc.token && typeof secDoc.tokenHash === "string" && typeof secDoc.salt === "string");
