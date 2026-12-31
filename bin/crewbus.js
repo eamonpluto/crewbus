@@ -3224,6 +3224,27 @@ function cmdSend(args) {
 // board env. Spawn caps at MAX_SPAWN — bigger crews get a broadcast DM.
 // ---------------------------------------------------------------------------
 
+function nextAutoNames(d, prefix, count) {
+  const esc = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`^${esc}-(\\d+)(?:\\.json)?$`);
+  let max = 0;
+  for (const sub of ["agents", "worker-sessions", "groups"]) {
+    try {
+      const dir = path.join(d.root, sub);
+      for (const entry of fs.readdirSync(dir)) {
+        const m = re.exec(entry);
+        if (m) {
+          const n = Number(m[1]);
+          if (Number.isInteger(n) && n > max) max = n;
+        }
+      }
+    } catch {}
+  }
+  const out = [];
+  for (let i = 1; i <= count; i++) out.push(`${prefix}-${max + i}`);
+  return out;
+}
+
 
 // Per-harness launch plan for one worker. Returns { exe, args, shell,
 // stdinPath? }: the long brief travels as a file or stdin, or positionally
@@ -3259,10 +3280,10 @@ function cmdSpawn(args) {
     } else {
       const prefix = String(getFlag(args, "--prefix") || "worker").trim().toLowerCase().replace(/[^a-z0-9_.-]/g, "-").slice(0, 30);
       if (!prefix) fail("invalid --prefix");
-      for (let i = 1; i <= n; i++) autoNames.push(`${prefix}-${i}`);
+      autoNames = nextAutoNames(d, prefix, n);
     }
   } else if (getFlag(args, "--to") === undefined && getFlag(args, "--to-file") === undefined && getFlag(args, "--to-group") === undefined) {
-    autoNames.push("worker-1");
+    autoNames = nextAutoNames(d, "worker", 1);
   }
   const recipients = revive ? [] : parseRecipients(getFlag(args, "--to"), getFlag(args, "--to-file"), expandGroupsOrFail(d, getFlag(args, "--to-group")).concat(autoNames));
   if (recipients.includes("@all")) fail("spawn --to @all is refused: @all membership is dynamic (late joiners included) — name the workers explicitly");
@@ -7993,8 +8014,7 @@ async function cmdPool(args) {
       if (!extraQueue.includes(c)) extraQueue.push(c);
     }
   }
-  const autoNames = [];
-  for (let i = 1; i <= total; i++) autoNames.push(`${prefix}-${i}`);
+  const autoNames = nextAutoNames(d, prefix, total);
   const queue = extraQueue.concat(autoNames.filter((n) => !extraQueue.includes(n)));
   if (queue.length > 4 * poolSize) fail(`pool queue full (${queue.length} > 4*poolSize ${4 * poolSize}) — raise --pool-size or shrink --count`);
   let harness = String(getFlag(args, "--harness") || "opencode").toLowerCase();
