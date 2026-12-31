@@ -20,7 +20,7 @@ export function pidAlive(pid) {
 
 const _startCache = new Map();
 const PID_START_CACHE_MS = 60000;
-const PID_START_SKEW_MS = 120000;
+export const PID_START_SKEW_MS = 120000;
 
 export function parsePsEtime(s) {
   const m = /^(?:(\d+)-)?(\d+):(\d+)(?::(\d+))?$/.exec(String(s || "").trim());

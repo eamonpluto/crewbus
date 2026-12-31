@@ -30,7 +30,7 @@ import { touchAgent, readAgent, writeAgentFile, assertMintWon, mintToken, newSal
 import { readVisible, isCheckpoint } from "./mail.js";
 import { saveTokenFile, loadTokenFile } from "./tokenfile.js";
 import { shellChildSpec, shellChildOptions } from "./kidproc.js";
-import { pidAlive, parsePsEtime, isPidStale, pidStartTime, killLaneProcess } from "./process.js";
+import { pidAlive, parsePsEtime, isPidStale, pidStartTime, killLaneProcess, PID_START_SKEW_MS } from "./process.js";
 import { getHostId, currentBootId } from "./host.js";
 export { pidAlive, parsePsEtime, isPidStale, pidStartTime };
 
