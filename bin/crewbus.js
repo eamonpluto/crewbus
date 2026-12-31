@@ -34,6 +34,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { cmdSupervisor } from "./lib/supervisor-cli.js";
+import { markStoppedForKill } from "./lib/supervisor-launch.js";
 import http from "node:http";
 import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
@@ -3841,6 +3842,7 @@ async function cmdSpawnKill(args) {
     return;
   }
   authorize(d, actor, "spawn-kill", { targets: names });
+  try { markStoppedForKill(d.root, { all: args.includes("--all"), orchestrator: names.includes("orchestrator"), reason: "spawn-kill" }); } catch {}
   for (const r of await killWorkers(d, names)) {
     if (r.result === "no-pid") console.log(`${r.name}: no pid recorded (never spawned?)`);
     else if (r.result === "already-exited") console.log(`${r.name}: already exited (pid ${r.pid})`);
