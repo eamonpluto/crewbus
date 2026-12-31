@@ -116,91 +116,48 @@ const run = (args) => execFileSync("node", [CLI, ...args], { env, cwd: os.tmpdir
 check("cli: harnesses lists 9", run(["harnesses"]).split("\n").filter((l) => l.includes("file") || l.includes("stdin") || l.includes("inline")).length === 9);
 check("cli: harnesses --json parses", JSON.parse(run(["harnesses", "--json"])).length === 9);
 
-// ---- CLI: launch dry-run (boots nothing) ----
-const dry = run(["launch", "--harness", "grok", "--body", "audit scope", "--dry-run"]);
-check("cli: dry-run names harness+count", dry.includes("grok x1"));
-check("cli: dry-run shows command", dry.includes("grok --prompt-file"));
-const dryJson = JSON.parse(run(["launch", "--harness", "claude", "--body", "x", "--count", "2", "--dry-run", "--json"]));
-check("cli: dry-run --json shape", dryJson.ok === true && dryJson.dryRun === true && dryJson.commands.length === 2);
-const multiDry = JSON.parse(run(["launch", "--harness", "claude,antigravity", "--model", "claude-3-7-sonnet", "--body", "x", "--count", "2", "--dry-run", "--json"]));
-check("cli: multi-harness dry-run distributes drivers", multiDry.ok === true && multiDry.commands[0].harness === "claude" && multiDry.commands[1].harness === "antigravity");
-check("cli: multi-harness dry-run formats model", multiDry.commands[0].command.includes("claude-3-7-sonnet"));
-const multiModelDry = JSON.parse(run(["launch", "--harness", "claude", "--model", "m1,m2", "--body", "x", "--count", "3", "--dry-run", "--json"]));
-check("cli: multi-model dry-run cycles models per worker", multiModelDry.ok === true
-  && multiModelDry.commands[0].command.includes("--model m1")
-  && multiModelDry.commands[1].command.includes("--model m2")
-  && multiModelDry.commands[2].command.includes("--model m1"));
-const coordModelDry = JSON.parse(run(["launch", "--harness", "claude", "--model", "m1", "--worker-auto-model", "kimi-k3", "--body", "x", "--count", "1", "--dry-run", "--json"]));
-check("cli: launch plan carries workerAutoModel", coordModelDry.ok === true && coordModelDry.plan.workerAutoModel === "kimi-k3");
-const multiReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low,high", "--body", "x", "--count", "3", "--dry-run", "--json"]));
-check("cli: multi-reasoning dry-run cycles levels per worker", multiReasonDry.ok === true
-  && multiReasonDry.commands[0].command.includes("--effort low")
-  && multiReasonDry.commands[1].command.includes("--effort high")
-  && multiReasonDry.commands[2].command.includes("--effort low")
-  && multiReasonDry.plan.reasoning === "low,high"
-  && multiReasonDry.commands[0].reasoning === "low");
-const noReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--body", "x", "--count", "1", "--dry-run", "--json"]));
-check("cli: unset reasoning omits --effort", noReasonDry.ok === true && !noReasonDry.commands[0].command.includes("--effort") && noReasonDry.commands[0].reasoning === undefined);
-const coordReasonDry = JSON.parse(run(["launch", "--harness", "claude", "--reasoning", "low", "--worker-auto-reasoning", "xhigh", "--body", "x", "--count", "1", "--dry-run", "--json"]));
-check("cli: launch plan carries workerAutoReasoning", coordReasonDry.ok === true && coordReasonDry.plan.workerAutoReasoning === "xhigh" && coordReasonDry.plan.reasoning === "low");
-let cursorReasonRefused = false;
-try {
-  run(["launch", "--harness", "cursor", "--reasoning", "high", "--body", "x", "--dry-run"]);
-} catch (e) {
-  cursorReasonRefused = String((e.stdout || "") + (e.stderr || "")).includes("cursor reasoning requires a model");
-}
-check("cli: launch cursor reasoning without model refused", cursorReasonRefused);
-let genericRefused = false;
-try {
-  run(["launch", "--harness", "generic", "--body", "x", "--dry-run"]);
-} catch (e) {
-  genericRefused = String((e.stdout || "") + (e.stderr || "")).includes("launch plan invalid");
-}
-check("cli: generic harness refused", genericRefused);
+// ---- CLI: spawn dry-run (boots nothing) ----
+const dry = run(["spawn", "--harness", "grok", "--body", "audit scope", "--dry-run"]);
+check("cli: spawn dry-run shows command", dry.includes("grok --prompt-file"));
+const briefPath = path.join(board, "brief.md");
+fs.writeFileSync(briefPath, "brief from file");
+const bodyFileDry = run(["spawn", "--harness", "grok", "--body-file", briefPath, "--dry-run"]);
+check("cli: spawn --body-file dry-run succeeds", bodyFileDry.includes("grok --prompt-file"));
 
 // ---- CLI: validation failures ----
 let badFails = false;
 try {
-  run(["launch", "--harness", "nope", "--body", "x", "--dry-run"]);
+  run(["spawn", "--harness", "nope", "--body", "x", "--dry-run"]);
 } catch (e) {
-  badFails = String((e.stdout || "") + (e.stderr || "")).includes("unknown harness");
+  badFails = String((e.stdout || "") + (e.stderr || "")).includes("unknown --harness");
 }
-check("cli: unknown harness fails loud", badFails);
+check("cli: spawn unknown harness fails loud", badFails);
 
-// ---- CLI: wizard never prompts headless (stdin ignored = non-TTY) ----
-let headlessFails = false;
+let missingBodyFails = false;
 try {
-  run(["launch", ]);
+  run(["spawn", "--harness", "claude"]);
 } catch (e) {
-  const out = String((e.stdout || "") + (e.stderr || ""));
-  headlessFails = out.includes("missing harness") && out.includes("missing body");
+  missingBodyFails = String((e.stdout || "") + (e.stderr || "")).includes("missing message body");
 }
-check("cli: missing fields fail loud without prompting (non-TTY)", headlessFails);
-const headlessJson = (() => {
-  try {
-    run(["launch", "--json"]);
-    return null;
-  } catch (e) {
-    try {
-      return JSON.parse(String(e.stdout || ""));
-    } catch {
-      return null;
-    }
-  }
-})();
-check("cli: --json missing fields errors as JSON (never prompts)", !!headlessJson && headlessJson.ok === false && Array.isArray(headlessJson.errors));
+check("cli: spawn missing body fails loud", missingBodyFails);
+
+let badPermFails = false;
+try {
+  run(["spawn", "--harness", "claude", "--body", "x", "--permission", "bogus", "--dry-run"]);
+} catch (e) {
+  badPermFails = String((e.stdout || "") + (e.stderr || "")).includes("invalid --permission");
+}
+check("cli: spawn invalid --permission fails loud", badPermFails);
 
 // ---- CLI: --yes is the headless danger confirm for --permission full ----
-const yesDry = run(["launch", "--harness", "grok", "--body", "x", "--permission", "full", "--yes", "--dry-run"]);
-check("cli: full + --yes dry-runs (no --i-understand-danger)", yesDry.includes("grok x1"));
+const yesDry = run(["spawn", "--harness", "grok", "--body", "x", "--permission", "full", "--yes", "--dry-run"]);
+check("cli: spawn full + --yes dry-runs (no --i-understand-danger)", yesDry.includes("grok --prompt-file"));
 
-// ---- CLI: live launch delegates to spawn (instant-exit generic) ----
+// ---- CLI: live spawn + kill ----
 const leadReg = run(["worker-auto", "init"]);
 const leadTok = ((leadReg.match(/token (abt-[0-9a-f]+)/) || [])[1]) || "";
-const tokM = run(["register", "--from", "lead2"]).match(/token (abt-[0-9a-f]+)/);
-const lead2Tok = tokM ? tokM[1] : "";
-const live = run(["launch", "--token", leadTok, "--harness", "opencode", "--to", "lw1", "--body", "quick check"]);
-check("cli: live launch delegates (spawned)", live.includes("spawned lw1 pid"));
+const live = run(["spawn", "--token", leadTok, "--harness", "opencode", "--to", "lw1", "--body", "quick check"]);
+check("cli: live spawn boots worker", live.includes("spawned lw1 pid"));
 execFileSync("node", [CLI, "spawn-kill", "--from", "worker-auto", "--token", leadTok, "--to", "lw1"], { env, cwd: os.tmpdir(), stdio: ["ignore", "pipe", "pipe"] });
 
 // ---- CLI: relay pair qr (lead is first-registered = admin) ----
