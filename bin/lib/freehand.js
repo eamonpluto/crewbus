@@ -111,7 +111,7 @@ export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, 
   return new Promise((resolve) => {
     const isWin = process.platform === "win32";
     const shell = isWin ? (process.env.COMSPEC || "cmd.exe") : "/bin/bash";
-    const shellArgs = isWin ? ["/d", "/s", "/c", String(command)] : ["-lc", String(command)];
+    const shellArgs = isWin ? ["/d", "/s", "/c", `"${String(command)}"`] : ["-lc", String(command)];
     let settled = false;
     let timedOut = false;
     const chunks = [];
@@ -120,6 +120,7 @@ export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, 
       cwd: cwd || process.cwd(),
       env: childEnv,
       detached: !isWin,
+      windowsVerbatimArguments: isWin,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
