@@ -174,18 +174,23 @@ export function killProcessGroup(pid) {
   }
 }
 
-export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, extraScrub = [], extraPathDir = null, spillLimit = OUTPUT_SPILL_LIMIT }) {
+export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, extraScrub = [], extraPathDir = null, spillLimit = OUTPUT_SPILL_LIMIT, signal = null }) {
   const timeoutS = clampTimeoutS(timeout_s);
   const safeCallId = String(callId || `call_${Date.now()}`).replace(/[^a-zA-Z0-9_.-]/g, "_");
   const childEnv = buildSafeBashEnv(env || process.env, extraScrub, extraPathDir);
   if (sessionDir) childEnv.FREEHAND_SESSION = sessionDir;
 
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ exitCode: 130, timedOut: false, aborted: true, output: "[harness] aborted.", overflowPath: null });
+      return;
+    }
     const isWin = process.platform === "win32";
     const shell = isWin ? (process.env.COMSPEC || "cmd.exe") : "/bin/bash";
     const shellArgs = isWin ? ["/d", "/s", "/c", `"${String(command)}"`] : ["-lc", String(command)];
     let settled = false;
     let timedOut = false;
+    let aborted = false;
     const chunks = [];
 
     const child = spawn(shell, shellArgs, {
@@ -195,6 +200,12 @@ export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, 
       windowsVerbatimArguments: isWin,
       stdio: ["ignore", "pipe", "pipe"],
     });
+
+    const onAbort = () => {
+      aborted = true;
+      killProcessGroup(child.pid);
+    };
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
 
     const timer = setTimeout(() => {
       timedOut = true;
@@ -209,9 +220,11 @@ export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
       let output = Buffer.concat(chunks).toString("utf8");
       if (errMsg) output = output ? `${output}\n${errMsg}` : errMsg;
       if (timedOut) output = `${output}\n[harness] command timed out after ${timeoutS}s and process group was killed.`;
+      if (aborted) output = `${output}\n[harness] command aborted.`;
 
       let overflowPath = null;
       if (output.length > spillLimit && sessionDir) {
@@ -224,8 +237,9 @@ export function runBashTool({ command, timeout_s, cwd, sessionDir, callId, env, 
       }
 
       resolve({
-        exitCode: timedOut ? 124 : (exitCode ?? 1),
+        exitCode: aborted ? 130 : (timedOut ? 124 : (exitCode ?? 1)),
         timedOut,
+        aborted,
         output,
         overflowPath,
       });
@@ -424,6 +438,34 @@ export class Meter {
     this.exitReason = null;
   }
 
+  load() {
+    if (!fs.existsSync(this.meterPath)) return false;
+    try {
+      const data = JSON.parse(fs.readFileSync(this.meterPath, "utf8"));
+      if (!data || typeof data !== "object") return false;
+      this.turn = Number(data.turn) || 0;
+      this.contextTokens = Number(data.contextTokens) || 0;
+      this.inputTokens = Number(data.inputTokens) || 0;
+      this.cachedTokens = Number(data.cachedTokens) || 0;
+      this.outputTokens = Number(data.outputTokens) || 0;
+      this.costUsd = Number(data.costUsd) || 0;
+      this.leg = Number(data.leg) >= 1 ? Number(data.leg) : 1;
+      this.failStreak = Number(data.failStreak) || 0;
+      this.verifyAttempts = Number(data.verifyAttempts) || 0;
+      this.exitReason = data.exitReason ?? null;
+      if (data.startedAt) {
+        const parsed = Date.parse(data.startedAt);
+        if (Number.isFinite(parsed)) this.startedAtMs = parsed;
+      }
+      if (this.contextWindow === null && data.contextWindow) {
+        this.contextWindow = Number(data.contextWindow);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   recordTurn({ inputTokens = 0, cachedTokens = 0, outputTokens = 0, contextTokens, costUsd = 0 } = {}) {
     this.turn += 1;
     this.inputTokens += Number(inputTokens) || 0;
@@ -549,11 +591,30 @@ export function resolveProviderCredentials({ provider, apiBase, apiKeyEnv, env =
   return { provider: normProvider, apiBase: base, apiKeyEnv: keyEnv, apiKey, isNativeHost };
 }
 
-export async function callProvider({ provider, apiBase, apiKey, model, systemPrompt, messages, tools = [FREEHAND_BASH_TOOL], maxOutputTokens = 8192, fetchImpl = fetch }) {
+export function extractAssistantText(provider, assistantMessage) {
+  if (!assistantMessage) return "";
+  const content = assistantMessage.content;
+  if (typeof content === "string") return content;
+  if (provider === "anthropic" && Array.isArray(content)) {
+    return content
+      .filter((b) => b && b.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("");
+  }
+  if (Array.isArray(content)) {
+    return content
+      .filter((b) => b && (b.type === "text" || typeof b === "string"))
+      .map((b) => (typeof b === "string" ? b : b.text || ""))
+      .join("");
+  }
+  return "";
+}
+
+export async function callProvider({ provider, apiBase, apiKey, model, systemPrompt, messages, tools = [FREEHAND_BASH_TOOL], maxOutputTokens = 8192, fetchImpl = fetch, signal = null }) {
   const allowedNames = new Set(tools.map((t) => t.name));
 
   if (provider === "anthropic") {
-    const res = await fetchImpl(`${apiBase}/v1/messages`, {
+    const fetchOpts = {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -567,7 +628,9 @@ export async function callProvider({ provider, apiBase, apiKey, model, systemPro
         tools,
         messages,
       }),
-    });
+    };
+    if (signal) fetchOpts.signal = signal;
+    const res = await fetchImpl(`${apiBase}/v1/messages`, fetchOpts);
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch {}
@@ -604,7 +667,7 @@ export async function callProvider({ provider, apiBase, apiKey, model, systemPro
     type: "function",
     function: { name: t.name, description: t.description, parameters: t.input_schema },
   }));
-  const res = await fetchImpl(`${apiBase}/v1/chat/completions`, {
+  const openaiFetchOpts = {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -615,7 +678,9 @@ export async function callProvider({ provider, apiBase, apiKey, model, systemPro
       messages: [{ role: "system", content: systemPrompt }, ...messages],
       tools: openaiTools,
     }),
-  });
+  };
+  if (signal) openaiFetchOpts.signal = signal;
+  const res = await fetchImpl(`${apiBase}/v1/chat/completions`, openaiFetchOpts);
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch {}
@@ -679,9 +744,13 @@ export async function runFreehandLoop({
   verifyCmd = null,
   maxVerifyRetries = 2,
   resume = false,
+  resetVerifyAttempts = false,
+  onEvent = null,
+  signal = null,
   fetchImpl = fetch,
   env = process.env,
 }) {
+  const emit = typeof onEvent === "function" ? onEvent : () => {};
   fs.mkdirSync(sessionDir, { recursive: true });
   const mode = normalizeFreehandMode(freehandMode);
   const isAssisted = mode === "assist" || mode === "guided";
@@ -692,9 +761,14 @@ export async function runFreehandLoop({
   const creds = resolveProviderCredentials({ provider, apiBase, apiKeyEnv, env });
   const transcript = new TranscriptManager(sessionDir);
   const meter = new Meter(sessionDir, Date.now(), { contextWindow });
+  if (resume) {
+    meter.load();
+    if (resetVerifyAttempts) meter.verifyAttempts = 0;
+  }
   const hints = isAssisted ? new RecoveryHintTracker() : null;
   const ctxWin = contextWindow ? Number(contextWindow) : null;
   const threshold = Math.min(0.95, Math.max(0.5, Number(legThreshold) || 0.85));
+  let lastAssistantText = "";
 
   if (resume && fs.existsSync(transcript.transcriptPath)) {
     transcript.loadFromDisk();
@@ -705,6 +779,11 @@ export async function runFreehandLoop({
   transcript.save();
 
   for (let turn = 0; turn < maxTurns; turn++) {
+    if (signal?.aborted) {
+      meter.exitReason = "aborted";
+      meter.persist();
+      return { exitReason: "aborted", meter: meter.snapshot(), footer: meter.formatFooter(), transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
+    }
     let resp;
     try {
       resp = await callProvider({
@@ -717,8 +796,14 @@ export async function runFreehandLoop({
         tools,
         maxOutputTokens,
         fetchImpl,
+        signal,
       });
     } catch (err) {
+      if (signal?.aborted || err?.name === "AbortError") {
+        meter.exitReason = "aborted";
+        meter.persist();
+        return { exitReason: "aborted", meter: meter.snapshot(), footer: meter.formatFooter(), transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
+      }
       if (err.status && err.status >= 400 && err.status < 500 && err.status !== 429) {
         transcript.rollback();
         transcript.messages.push({
@@ -735,6 +820,11 @@ export async function runFreehandLoop({
     const dirtyCount = isAssisted && cwd ? getGitDirtyCount(cwd) : null;
     const footer = meter.formatFooter(Date.now(), { dirtyCount });
     const currentTurnAppends = [resp.assistantMessage];
+    const assistantText = extractAssistantText(creds.provider, resp.assistantMessage);
+    if (assistantText) {
+      lastAssistantText = assistantText;
+      emit({ type: "assistant", text: assistantText });
+    }
 
     if (resp.toolCalls.length === 0) {
       // Optional host-side deterministic stop gate (--verify-cmd)
@@ -749,13 +839,20 @@ export async function runFreehandLoop({
           extraScrub: [creds.apiKeyEnv],
           extraPathDir: shimDir,
           spillLimit,
+          signal,
         });
+        emit({ type: "verify", attempt: meter.verifyAttempts + 1, maxRetries: Number(maxVerifyRetries), exitCode: vRes.exitCode });
+        if (vRes.aborted || signal?.aborted) {
+          meter.exitReason = "aborted";
+          meter.persist();
+          return { exitReason: "aborted", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
+        }
         if (vRes.exitCode === 0) {
           meter.exitReason = "completed";
           meter.persist();
           transcript.messages.push(resp.assistantMessage);
           transcript.save();
-          return { exitReason: "completed", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath };
+          return { exitReason: "completed", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
         }
         meter.verifyAttempts += 1;
         transcript.messages.push(resp.assistantMessage);
@@ -763,7 +860,7 @@ export async function runFreehandLoop({
           meter.exitReason = "verify_failed";
           meter.persist();
           transcript.save();
-          return { exitReason: "verify_failed", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath };
+          return { exitReason: "verify_failed", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
         }
         transcript.messages.push({
           role: "user",
@@ -777,38 +874,46 @@ export async function runFreehandLoop({
       meter.persist();
       transcript.messages.push(resp.assistantMessage);
       transcript.save();
-      return { exitReason: "completed", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath };
+      return { exitReason: "completed", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
     }
 
     for (const tc of resp.toolCalls) {
       const notes = [];
       let content;
+      const toolStartMs = Date.now();
       if (tc.unknownTool) {
         const pointer = isAssisted ? " Use bash with cb-read / cb-patch / cb-find on $PATH." : "";
         content = `[harness] unknown tool "${tc.name}". Only ${[...tools.map((t) => t.name)].join(", ")} registered.${pointer}`;
+        emit({ type: "note", text: content });
         if (hints) {
           const h = hints.recordMalformed(true);
-          if (h) notes.push(h);
+          if (h) { notes.push(h); emit({ type: "note", text: h }); }
         }
       } else if (tc.parseError) {
         content = `[harness] invalid JSON arguments for ${tc.name} (${tc.parseError}).`;
+        emit({ type: "note", text: content });
         if (hints) {
           const h = hints.recordMalformed(true);
-          if (h) notes.push(h);
+          if (h) { notes.push(h); emit({ type: "note", text: h }); }
         }
       } else if (mode === "guided" && tc.name !== "bash") {
         if (hints) hints.recordMalformed(false);
+        emit({ type: "tool_start", name: tc.name, command: null, input: tc.input });
         const gRes = executeGuidedTool(tc.name, tc.input, cwd);
-        content = `[exit ${gRes.ok ? 0 : 1}]\n${gRes.output}`;
+        const exitCode = gRes.ok ? 0 : 1;
+        emit({ type: "tool_end", name: tc.name, exitCode, durationMs: Date.now() - toolStartMs });
+        content = `[exit ${exitCode}]\n${gRes.output}`;
         meter.failStreak = gRes.ok ? 0 : meter.failStreak + 1;
         if (hints && tc.name === "edit_file") {
           const h = hints.recordPatchResult(tc.input.file, gRes.ok);
-          if (h) notes.push(h);
+          if (h) { notes.push(h); emit({ type: "note", text: h }); }
         }
       } else {
         if (hints) hints.recordMalformed(false);
+        const cmdStr = tc.input.command || "";
+        emit({ type: "tool_start", name: "bash", command: cmdStr, input: tc.input });
         const result = await runBashTool({
-          command: tc.input.command || "",
+          command: cmdStr,
           timeout_s: tc.input.timeout_s,
           cwd,
           sessionDir,
@@ -817,18 +922,25 @@ export async function runFreehandLoop({
           extraScrub: [creds.apiKeyEnv],
           extraPathDir: shimDir,
           spillLimit,
+          signal,
         });
+        emit({ type: "tool_end", name: "bash", exitCode: result.exitCode, durationMs: Date.now() - toolStartMs });
         meter.failStreak = result.exitCode === 0 ? 0 : meter.failStreak + 1;
         content = `[exit ${result.exitCode}]\n${result.output}`;
+        if (result.aborted || signal?.aborted) {
+          meter.exitReason = "aborted";
+          meter.persist();
+          return { exitReason: "aborted", meter: meter.snapshot(), footer, transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
+        }
         if (hints) {
-          const h = hints.recordCommand(tc.input.command, result.exitCode);
-          if (h) notes.push(h);
+          const h = hints.recordCommand(cmdStr, result.exitCode);
+          if (h) { notes.push(h); emit({ type: "note", text: h }); }
         }
       }
 
       if (hints) {
         const ctxNote = hints.checkContext(meter.contextTokens, ctxWin);
-        if (ctxNote) notes.push(ctxNote);
+        if (ctxNote) { notes.push(ctxNote); emit({ type: "note", text: ctxNote }); }
       }
       meter.persist();
       const updatedFooter = meter.formatFooter(Date.now(), { dirtyCount });
@@ -852,18 +964,20 @@ export async function runFreehandLoop({
     const reload = transcript.checkReload(currentTurnAppends);
     if (!reload.reloaded) {
       transcript.messages.push(...currentTurnAppends);
-      if (reload.note) transcript.messages.push({ role: "user", content: reload.note });
+      if (reload.note) { transcript.messages.push({ role: "user", content: reload.note }); emit({ type: "note", text: reload.note }); }
       transcript.save();
     } else if (reload.note) {
       transcript.messages.push({ role: "user", content: reload.note });
+      emit({ type: "note", text: reload.note });
       transcript.save();
     }
 
     // Disposable relay leg rollover (replaces blind LLM auto-compaction)
     if (isAssisted && !noLegReset && ctxWin && meter.contextTokens >= threshold * ctxWin) {
+      const fromLeg = meter.leg;
       const archived = archiveRelayLeg({
         sessionDir,
-        legNumber: meter.leg,
+        legNumber: fromLeg,
         transcriptMessages: transcript.messages,
         brief: prompt,
         cwd,
@@ -871,6 +985,7 @@ export async function runFreehandLoop({
       meter.leg += 1;
       meter.contextTokens = Math.floor(archived.seedPrompt.length / 4);
       meter.persist();
+      emit({ type: "leg_rollover", fromLeg, toLeg: meter.leg, archivePath: archived.legPath });
       transcript.messages = [{ role: "user", content: archived.seedPrompt }];
       transcript.markAccepted();
       transcript.save();
@@ -879,7 +994,79 @@ export async function runFreehandLoop({
 
   meter.exitReason = "max_turns";
   meter.persist();
-  return { exitReason: "max_turns", meter: meter.snapshot(), footer: meter.formatFooter(), transcriptPath: transcript.transcriptPath };
+  return { exitReason: "max_turns", meter: meter.snapshot(), footer: meter.formatFooter(), transcriptPath: transcript.transcriptPath, assistantText: lastAssistantText };
+}
+
+export function parseFreehandFlags(args = [], { allowLists = false, getFlag: getFlagFn = null } = {}) {
+  const readFlag = getFlagFn || ((argv, flag) => {
+    const i = argv.indexOf(flag);
+    return i !== -1 && argv[i + 1] !== undefined && !String(argv[i + 1]).startsWith("--") ? argv[i + 1] : undefined;
+  });
+
+  const provider = readFlag(args, "--provider");
+  const apiBase = readFlag(args, "--api-base");
+  const apiKeyEnv = readFlag(args, "--api-key-env");
+  const freehandModeRaw = readFlag(args, "--freehand-mode");
+  const freehandModes = freehandModeRaw
+    ? String(freehandModeRaw).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean)
+    : [];
+  if (!allowLists && freehandModes.length > 1) {
+    throw new Error(`--freehand-mode accepts a single value here (got "${freehandModeRaw}")`);
+  }
+  for (const m of freehandModes) {
+    if (m !== "pure" && m !== "assist" && m !== "guided") {
+      throw new Error(`unknown --freehand-mode "${m}" (want pure|assist|guided)`);
+    }
+  }
+
+  const contextWindowRaw = readFlag(args, "--context-window");
+  const contextWindows = contextWindowRaw
+    ? String(contextWindowRaw).split(",").map((s) => Number(s.trim()))
+    : [];
+  if (!allowLists && contextWindows.length > 1) {
+    throw new Error(`--context-window accepts a single value here (got "${contextWindowRaw}")`);
+  }
+  for (const cw of contextWindows) {
+    if (!(cw > 0)) {
+      throw new Error("--context-window must be a positive integer");
+    }
+  }
+
+  const legThresholdRaw = readFlag(args, "--leg-threshold");
+  const legThreshold = legThresholdRaw === undefined ? undefined : Number(legThresholdRaw);
+  if (legThreshold !== undefined && !(legThreshold >= 0.5 && legThreshold <= 0.95)) {
+    throw new Error("--leg-threshold must be between 0.5 and 0.95");
+  }
+
+  const noLegReset = args.includes("--no-leg-reset");
+  const verifyCmd = readFlag(args, "--verify-cmd");
+
+  const maxVerifyRetriesRaw = readFlag(args, "--max-verify-retries");
+  const maxVerifyRetries = maxVerifyRetriesRaw === undefined ? undefined : Number(maxVerifyRetriesRaw);
+  if (maxVerifyRetries !== undefined && !(Number.isInteger(maxVerifyRetries) && maxVerifyRetries >= 0)) {
+    throw new Error("--max-verify-retries must be an integer >= 0");
+  }
+
+  const maxOutputTokensRaw = readFlag(args, "--max-output-tokens");
+  const maxOutputTokens = maxOutputTokensRaw === undefined ? undefined : Number(maxOutputTokensRaw);
+  if (maxOutputTokens !== undefined && !(maxOutputTokens > 0)) {
+    throw new Error("--max-output-tokens must be a positive integer");
+  }
+
+  return {
+    provider,
+    apiBase,
+    apiKeyEnv,
+    freehandModes,
+    freehandMode: freehandModes[0],
+    contextWindows,
+    contextWindow: contextWindows[0],
+    legThreshold,
+    noLegReset,
+    verifyCmd,
+    maxVerifyRetries,
+    maxOutputTokens,
+  };
 }
 
 function parseCliArgs(argv) {

@@ -45,6 +45,7 @@ import { execFileSync, spawn } from "node:child_process";
 // at top level so the import graph (store <- everyone; identity <- sync/spawn/
 // mail/groups/channels/web/relay/export) has no evaluation-order hazards.
 import { BOARD_VERSION, BROADCAST_AFTER, MAX_BODY_CHARS, MAX_RECIPIENTS, MAX_SPAWN, VALUE_FLAGS, boardDir, chmodAgentFile, cleanArtifact, cleanBranchPrefix, cleanChannelName, cleanGroupName, cleanPriority, cleanReply, cleanSenderType, cleanSubject, cleanWebName, dirs, ensureBoard, fail, findBoardUpward, getFlag, gitRevForBoard, listJson, newId, optionalAgent, parseDuration, readBoardMeta, readJson, refuseDriveRootBoard, requireBoard, resolveAgent, restArgs, sanitizeName, writeBoardMeta, writeExclusiveJson, writeJson, nextHlc, stampSyncDoc, hlcCompare, SEND_RATE_CAP, SEND_RATE_WINDOW_MS, MAX_FWD_DEPTH, DEDUPE_WINDOW_MS, webErr } from "./lib/store.js";
+import { parseFreehandFlags } from "./lib/freehand.js";
 import { VALID_ROLES, agentTokenMatches, assertMintWon, authorize, authorizeCheck, checkToken, cleanRole, countAgentRecords, defaultRoleForNew, ensureWorkerAuto, ensureSender, hashToken, isHashRevoked, mergeAgentDoc, mergeSyncedAgent, mintToken, newSalt, readAgent, readBoardAcl, recoverIdentity, reservedNameReason, resolveToken, revokedPathForHash, roleOfRecord, sanitizeAgentForSync, stripAgentSecrets, timingSafeEqualStr, touchAgent, writeAgentFile, writeBoardAcl, isBoardFrozen } from "./lib/identity.js";
 import { saveTokenFile, loadTokenFile } from "./lib/tokenfile.js";
 import { CLIENT_TLS, SYNC_LWW, cleanSyncRel, clientInsecureFromArgs, crewSurvey, httpJson, readPemFlag, readSyncState, readTombstones, relayAuthEntries, relayCredFor, relayCredHeaders, setupClientTls, splitByWeight, syncRound, syncWalk, warnInsecureOnce, writeSyncState, writeTombstone, SYNC_SUBS, SYNC_UNION, RELAY_CAPS, SUB_CAP, SUB_CAP_NOTE, tombstoneIdForRel, readSyncDoc } from "./lib/sync.js";
@@ -3500,30 +3501,13 @@ if (workerAutoBudgetMinutesRaw !== undefined && !(workerAutoBudgetMinutes > 0)) 
   const logDir = path.join(d.root, "logs");
   if (!dry) fs.mkdirSync(logDir, { recursive: true });
   const promptMode = getFlag(args, "--prompt-mode");
-  const provider = getFlag(args, "--provider");
-  const apiBase = getFlag(args, "--api-base");
-  const apiKeyEnv = getFlag(args, "--api-key-env");
-  const freehandModeRaw = getFlag(args, "--freehand-mode");
-  const freehandModes = freehandModeRaw ? String(freehandModeRaw).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
-  for (const m of freehandModes) {
-    if (m !== "pure" && m !== "assist" && m !== "guided") fail(`unknown --freehand-mode "${m}" (want pure|assist|guided)`);
+  let fhFlags;
+  try {
+    fhFlags = parseFreehandFlags(args, { allowLists: true, getFlag });
+  } catch (err) {
+    fail(err.message);
   }
-  const contextWindowRaw = getFlag(args, "--context-window");
-  const contextWindows = contextWindowRaw ? String(contextWindowRaw).split(",").map((s) => Number(s.trim())) : [];
-  for (const cw of contextWindows) {
-    if (!(cw > 0)) fail("--context-window must be a positive integer");
-  }
-  const legThresholdRaw = getFlag(args, "--leg-threshold");
-  const legThreshold = legThresholdRaw === undefined ? undefined : Number(legThresholdRaw);
-  if (legThreshold !== undefined && !(legThreshold >= 0.5 && legThreshold <= 0.95)) fail("--leg-threshold must be between 0.5 and 0.95");
-  const noLegReset = args.includes("--no-leg-reset");
-  const verifyCmd = getFlag(args, "--verify-cmd");
-  const maxVerifyRetriesRaw = getFlag(args, "--max-verify-retries");
-  const maxVerifyRetries = maxVerifyRetriesRaw === undefined ? undefined : Number(maxVerifyRetriesRaw);
-  if (maxVerifyRetries !== undefined && !(Number.isInteger(maxVerifyRetries) && maxVerifyRetries >= 0)) fail("--max-verify-retries must be an integer >= 0");
-  const maxOutputTokensRaw = getFlag(args, "--max-output-tokens");
-  const maxOutputTokens = maxOutputTokensRaw === undefined ? undefined : Number(maxOutputTokensRaw);
-  if (maxOutputTokens !== undefined && !(maxOutputTokens > 0)) fail("--max-output-tokens must be a positive integer");
+  const { provider, apiBase, apiKeyEnv, freehandModes, contextWindows, legThreshold, noLegReset, verifyCmd, maxVerifyRetries, maxOutputTokens } = fhFlags;
   const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")), promptMode, provider, apiBase, apiKeyEnv, freehandMode: freehandModes[0], contextWindow: contextWindows[0], legThreshold, noLegReset, verifyCmd, maxVerifyRetries, maxOutputTokens };
   if (dry) {
     // Preview only: nothing touches the board (ids below are illustrative).
@@ -7059,6 +7043,8 @@ General:
     platform, and arch
   crewbus --help | -h | help [command]
     print this reference; append --help to any command for the same text
+  crewbus repl | chat [--provider <p>] [--model <id>] [--freehand-mode <m>] [--resume]
+    start the interactive REPL (also launches automatically when run with no args in a TTY)
 
 Setup:
   crewbus init [--global] [--board <path>] [--force] [--no-opencode] [--portable]
@@ -8502,7 +8488,36 @@ async function main() {
     case "crew": return await cmdCrew(rest);
     case "supervisor": return await cmdSupervisor(rest, { resolveBoard: () => resolveBoard(rest) });
     case "doctor": return cmdDoctor(rest);
+    case "repl":
+    case "chat": {
+      const { runRepl } = await import("./lib/repl.js");
+      const res = await runRepl({
+        cwd: process.cwd(),
+        args: rest,
+        crewbusEntry: fileURLToPath(import.meta.url),
+        findBoardUpward,
+        boardDir,
+        version: OWN ? OWN.version : "13.0.0",
+      });
+      if (res && res.exitCode) process.exit(res.exitCode);
+      return;
+    }
     case undefined:
+      if (process.stdin.isTTY && process.stdout.isTTY) {
+        const { runRepl } = await import("./lib/repl.js");
+        const res = await runRepl({
+          cwd: process.cwd(),
+          args: [],
+          crewbusEntry: fileURLToPath(import.meta.url),
+          findBoardUpward,
+          boardDir,
+          version: OWN ? OWN.version : "13.0.0",
+        });
+        if (res && res.exitCode) process.exit(res.exitCode);
+        return;
+      }
+      console.log(USAGE);
+      return;
     case "-h":
     case "--help":
     case "help":

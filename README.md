@@ -38,6 +38,18 @@ crewbus init --harness opencode,claude,codex
 Then follow the [documentation](https://eamonpluto.github.io/crewbus/documentation). Prefer a local
 checkout? See [Install](#install).
 
+### Interactive REPL
+
+Run `crewbus` with no arguments in a TTY (or `crewbus repl` / `crewbus chat`) to start a zero-dependency interactive session powered by the native Freehand loop — no `.crewbus/` directory is created until you run `/spawn`:
+
+```sh
+crewbus                                  # auto-starts REPL in a TTY (prints usage when piped)
+crewbus repl --freehand-mode assist      # explicit entry with Freehand mode
+crewbus chat --resume                    # resume persisted transcript & meter
+```
+
+Key slash commands inside the REPL: `/help`, `/use <harness>`, `/key`, `/mode <pure|assist|guided>`, `/model <id>`, `/meter`, `/spawn <harness> <task...>`, `/board`, `/inbox`, `/doctor`, `/verify [cmd]`, `/reset`, and `/exit` (`Ctrl+C` aborts an in-flight turn; `Ctrl+D` exits). See [docs/CREWBUS_CLI_SPEC.md](docs/CREWBUS_CLI_SPEC.md) for the full design.
+
 If crewbus saves you time, [star the repo](https://github.com/eamonpluto/crewbus)
 — it helps other developers find it.
 
