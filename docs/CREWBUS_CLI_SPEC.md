@@ -98,11 +98,21 @@ Instead, slash commands that delegate to existing crewbus commands (`/spawn`, `/
 
 A single zero-dependency module imported lazily by `bin/crewbus.js` only when entering `repl` / `chat` (or bare TTY `crewbus`), so startup time for normal CLI subcommands stays unchanged.
 
-### 5.1 Provider Auto-Detection (Zero-Flag Friendly)
-When `--provider` is **not** explicitly passed (and `--api-base` is not set):
-- If `ANTHROPIC_API_KEY` is set and `OPENAI_API_KEY` is not → select `anthropic`.
-- Otherwise default to `openai` (existing `resolveProviderCredentials` default).
-- Fail fast **before** entering the prompt loop with a clear error naming the missing environment variable (reusing `resolveProviderCredentials` from [`bin/lib/freehand.js#L527`](../bin/lib/freehand.js#L527)).
+### 5.1 Bus-First Startup Detection (Never Gate on an API Key)
+`crewbus>` **always opens immediately** — subscription users with third-party CLI harnesses never need an API key. On startup, the REPL detects what is available without prompting:
+
+1. **Board:** attached board path (`findBoardUpward(cwd)` / `--board` / `--global`), or `solo (ephemeral)`.
+2. **Installed outer harnesses:** reuse `detectHarnessBinaries()` from [`bin/lib/launch.js`](../bin/lib/launch.js).
+3. **API keys in environment:** check `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` (or `--api-key-env <VAR>` if passed).
+   - If `--provider` is omitted and `--api-base` is unset: if `ANTHROPIC_API_KEY` is set and `OPENAI_API_KEY` is not, default Freehand to `anthropic`; otherwise `openai`.
+
+Plain text input (`crewbus> fix auth bug`) follows three smooth paths:
+
+| What the user has | Plain text behavior |
+| :--- | :--- |
+| **API key set** (with or without CLI harnesses) | Runs directly through Freehand (`pure` / `assist` / `guided`), or routes to the `/use <harness>` target if changed. |
+| **No API key, has CLI harnesses** (`claude`, `codex`, `opencode`, …) | Never fails on missing key — dispatches as a brief to the active `/use` harness (or asks the user to pick one / run `/spawn <harness> <task>`). |
+| **Neither yet** | Prints a 2-line nudge: run `/key` to enable Freehand, or install a supported CLI harness (`claude`, `codex`, `opencode`). `/help` and `/doctor` still work. |
 
 ### 5.2 Flag Surface (Exact Parity with `cmdSpawn`)
 
@@ -127,30 +137,33 @@ When `--provider` is **not** explicitly passed (and `--api-base` is not set):
 | `--prompt "<text>"` / `--prompt-file <p>` | unset | Run an initial prompt before entering the `>` loop |
 
 ### 5.3 Built-in Slash Commands
-Parsed before sending a line to `runFreehandLoop`:
+Parsed before sending a line to `runFreehandLoop` or the active harness:
 
 | Command | Action |
 | :--- | :--- |
-| `/help` | List slash commands and active config (`provider`, `model`, `mode`, `board`/`session`). |
+| `/help` | List slash commands and active config (`use`, `provider`, `model`, `mode`, `board`/`session`). |
+| `/use <harness>` | Set the default target for plain messages (`freehand`, `claude`, `codex`, `opencode`, etc.). |
+| `/key` | Masked prompt to enter an API key for Freehand (`anthropic` / `openai`). Stored in parent process memory only (scrubbed from `bash` subprocesses via `buildSafeBashEnv`), with opt-in save to `~/.crewbus/env` (`0o600`). |
 | `/mode <pure\|assist\|guided>` | Switch `freehandMode` for subsequent turns in the same session. |
 | `/model <id>` | Switch `model` for subsequent turns. |
 | `/meter` | Print live `Meter.formatFooter()` line and summary (`turns`, `leg`, `exitReason`, `failStreak`). |
 | `/spawn <harness> <task...>` | Lazily run `crewbus init` (via `spawnSync`) if no board is attached, then run `crewbus spawn --harness <harness> --body <task>`. |
 | `/board` | Run `crewbus board` (via `spawnSync`) if attached, else print that the session is solo/ephemeral. |
 | `/inbox` | Run `crewbus inbox --from <agent>` (via `spawnSync`) if attached. |
+| `/doctor` | Run `crewbus doctor` (via `spawnSync`). |
 | `/verify [cmd]` | Set `--verify-cmd` to `cmd`, or clear it when called with no argument. |
 | `/reset` | Archive existing `transcript.json` (if non-empty) to `log/legs/reset-<stamp>.json`, remove active `transcript.json` and `meter.json`, and start fresh. |
 | `/exit` / `/quit` | Exit cleanly (`Ctrl+D` also exits cleanly). |
 
 ### 5.4 Terminal Output & Signal Handling (No Heavy TUI)
 Plain line-oriented stdout via `node:readline`:
-- **Startup banner (2 lines):** provider/model, mode, session path (and attached board if any).
+- **Startup banner (2 lines):** version, board/`solo`, ready CLI harnesses + API key status, and a one-line hint (`/help`, `/spawn`, `/key`).
 - **During a turn:**
   - Tool trace: `$ <cmd> -> exit <code> (<ms>ms)` (or `read_file <file> -> ok` in `guided` mode).
   - Relay rollover: `[leg] archived leg-1.json -> starting leg-2`.
   - Verify gate: `[verify] attempt 1/2 -> exit <code>`.
 - **After a turn:** model's `assistantText` followed by `res.footer`.
-- **Prompt:** `crewbus> ` (or `crewbus[assist]> ` / `crewbus[guided]> ` when not in `pure`).
+- **Prompt:** `crewbus> ` (or `crewbus[assist]> ` / `crewbus[guided]> ` when in Freehand non-`pure`, or `crewbus[claude]> ` when `/use` points at an outer harness).
 - **`Ctrl+C`:** aborts an in-flight turn via `AbortController` without crashing the REPL; when idle, clears the current input line (second `Ctrl+C` exits cleanly).
 
 ---
