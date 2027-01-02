@@ -38,6 +38,7 @@ import { markStoppedForKill } from "./lib/supervisor-launch.js";
 import http from "node:http";
 import https from "node:https";
 import { execFileSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 // Split-binary: domain logic lives in bin/lib/*.js (zero-dependency ESM, no
 // build step). This file keeps CLI parsing (cmd*), USAGE, main(), and the
