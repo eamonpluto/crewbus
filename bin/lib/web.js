@@ -994,6 +994,41 @@ details.tech-details summary { cursor: pointer; font-weight: 500; user-select: n
                 </div>
               </div>
 
+              <!-- Conditional Freehand Options (shown only when freehand harness is selected) -->
+              <div id="freehand-options" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:11.5px">
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+                  <span style="font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:0.4px;font-size:10.5px">Freehand</span>
+                  <select id="launch-freehand-mode" title="Freehand capability mode (comma-cycle via API for mixed crews)" style="font-size:11.5px;padding:3px 6px">
+                    <option value="pure">pure (default)</option>
+                    <option value="assist">assist ($PATH helpers + relay legs)</option>
+                    <option value="guided">guided (assist + structured schemas)</option>
+                  </select>
+                  <input id="launch-context-window" type="number" min="1" placeholder="Context window (e.g. 32768)" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:170px">
+                  <input id="launch-verify-cmd" type="text" placeholder="Verify cmd (e.g. npm test)" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:180px">
+                  <details style="display:inline-block">
+                    <summary style="cursor:pointer;color:var(--dim);font-size:11px;user-select:none">Advanced</summary>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center">
+                      <select id="launch-provider" title="API provider" style="font-size:11.5px;padding:3px 6px">
+                        <option value="">Provider: default (openai)</option>
+                        <option value="openai">openai</option>
+                        <option value="anthropic">anthropic</option>
+                      </select>
+                      <input id="launch-api-base" type="text" placeholder="Custom API base URL" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:190px">
+                      <input id="launch-api-key-env" type="text" placeholder="API key env var name" title="Env var name only — never paste a raw key" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:165px">
+                      <input id="launch-max-output-tokens" type="number" min="1" placeholder="Max output (8192)" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:130px">
+                      <input id="launch-leg-threshold" type="number" step="0.05" min="0.5" max="0.95" placeholder="Leg threshold (0.85)" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:140px">
+                      <input id="launch-max-verify-retries" type="number" min="0" placeholder="Verify retries (2)" style="font-size:11.5px;padding:3px 8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--panel-elevated);color:var(--ink);width:125px">
+                      <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--dim)"><input id="launch-no-leg-reset" type="checkbox"> no leg reset</label>
+                      <select id="launch-prompt-mode" title="Prompt mode" style="font-size:11.5px;padding:3px 6px">
+                        <option value="">Prompt: auto (minimal)</option>
+                        <option value="minimal">minimal</option>
+                        <option value="standard">standard</option>
+                      </select>
+                    </div>
+                  </details>
+                </div>
+              </div>
+
               <!-- Hidden Form Fields to satisfy contract -->
               <div style="display:none">
                 <span id="routes-line"></span>
@@ -1829,6 +1864,8 @@ function renderHarnessCards(){
 }
 
 function selectSingleHarness(h){
+  var fh=document.getElementById('freehand-options');
+  if(fh) fh.style.display=(String(h||'').split(',').map(function(s){return s.trim().toLowerCase();}).indexOf('freehand')!==-1)?'block':'none';
   window.__selectedHarnesses=[h];
   var sel=document.getElementById('launch-harness');
   if(sel) sel.value=h;
@@ -2026,6 +2063,31 @@ async function doLaunch(dryRun){
   };
   if(model) payload.model=model;
   if(reasoning) payload.reasoning=reasoning;
+  if(harnesses.indexOf('freehand')!==-1){
+    var fv=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():'';};
+    var fhMode=fv('launch-freehand-mode');
+    if(fhMode) payload.freehandMode=fhMode;
+    var fhCtx=fv('launch-context-window');
+    if(fhCtx) payload.contextWindow=fhCtx;
+    var fhVerify=fv('launch-verify-cmd');
+    if(fhVerify) payload.verifyCmd=fhVerify;
+    var fhProv=fv('launch-provider');
+    if(fhProv) payload.provider=fhProv;
+    var fhBase=fv('launch-api-base');
+    if(fhBase) payload.apiBase=fhBase;
+    var fhKeyEnv=fv('launch-api-key-env');
+    if(fhKeyEnv) payload.apiKeyEnv=fhKeyEnv;
+    var fhMaxOut=fv('launch-max-output-tokens');
+    if(fhMaxOut) payload.maxOutputTokens=fhMaxOut;
+    var fhLeg=fv('launch-leg-threshold');
+    if(fhLeg) payload.legThreshold=fhLeg;
+    var fhRetries=fv('launch-max-verify-retries');
+    if(fhRetries!=='') payload.maxVerifyRetries=fhRetries;
+    var fhNoLeg=document.getElementById('launch-no-leg-reset');
+    if(fhNoLeg && fhNoLeg.checked) payload.noLegReset=true;
+    var fhPromptMode=fv('launch-prompt-mode');
+    if(fhPromptMode) payload.promptMode=fhPromptMode;
+  }
   if(permission==='full'){
     if(!confirm('DANGER: permission "full" runs workers in completely unattended mode with all confirmations bypassed. Proceed?')) return;
     payload.iUnderstandDanger=true;
@@ -2577,6 +2639,33 @@ export async function handleWebDashboardRoute(req, res, url, d) {
     // Open read like /api/board (quotas are visible to every board
     // reader via `quota show`; limits + tenant only, never secrets).
     const body = JSON.stringify({ board: d.root, quotas: readBoardQuotas(d) });
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(body);
+    return true;
+  }
+  if (req.method === "GET" && url.pathname === "/api/meter") {
+    const filterRaw = url.searchParams.get("agent");
+    const filterAgent = filterRaw ? cleanWebName(filterRaw) : null;
+    const sessionsDir = path.join(d.root, "worker-sessions");
+    const agents = {};
+    const readOne = (name) => {
+      try {
+        const p = path.join(sessionsDir, name, "meter.json");
+        if (!fs.existsSync(p)) return;
+        const raw = JSON.parse(fs.readFileSync(p, "utf8"));
+        if (raw && typeof raw === "object") agents[name] = { source: "exact", ...raw };
+      } catch {}
+    };
+    if (filterAgent) {
+      readOne(filterAgent);
+    } else if (fs.existsSync(sessionsDir)) {
+      try {
+        for (const entry of fs.readdirSync(sessionsDir, { withFileTypes: true })) {
+          if (entry.isDirectory()) readOne(entry.name);
+        }
+      } catch {}
+    }
+    const body = JSON.stringify({ board: d.root, agents });
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
     res.end(body);
     return true;
@@ -3183,6 +3272,8 @@ export async function handleApiLaunch(d, body) {
   const harnesses = Array.isArray(p.harnesses) && p.harnesses.length > 0 ? p.harnesses : [p.harness || "opencode"];
   const models = Array.isArray(p.models) ? p.models : parseModelList(p.model);
   const reasonings = Array.isArray(p.reasonings) ? p.reasonings : parseReasoningList(p.reasoning);
+  const freehandModes = Array.isArray(p.freehandModes) ? p.freehandModes : [];
+  const contextWindows = Array.isArray(p.contextWindows) ? p.contextWindows : [];
   const coordModel = p.workerAutoModel !== undefined && p.workerAutoModel !== null && String(p.workerAutoModel).trim() !== ""
     ? String(p.workerAutoModel).trim() : modelForIndex(models, 0);
   const coordReasoning = p.workerAutoReasoning !== undefined && p.workerAutoReasoning !== null && String(p.workerAutoReasoning).trim() !== ""
@@ -3201,14 +3292,25 @@ export async function handleApiLaunch(d, body) {
     const previewBatch = names.length > 1 ? newId("batch") : undefined;
     const rows = names.map((to, i) => {
       const driver = harnesses[i % harnesses.length];
-      const previewPrompt = buildSpawnPrompt({ name: to, workerAuto: workerAutoTarget, subject: p.subject, body: p.body.trim(), replyId: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", rev, cwd, root: d.root });
+      const itemFreehandMode = freehandModes.length ? freehandModes[i % freehandModes.length] : undefined;
+      const itemContextWindow = contextWindows.length ? contextWindows[i % contextWindows.length] : undefined;
+      const itemPromptMode = p.promptMode || (driver === "freehand" ? "minimal" : undefined);
+      const previewPrompt = buildSpawnPrompt({ name: to, workerAuto: workerAutoTarget, subject: p.subject, body: p.body.trim(), replyId: previewBatch ? `${previewBatch}-${i + 1}` : "msg-<id>", rev, cwd, root: d.root, promptMode: itemPromptMode });
       const t = buildSpawnTarget({
         harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i),
         auto: p.permission === "auto" || p.permission === "full" ? true : undefined,
         maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root,
         name: to, promptPath: path.join("<board>", "logs", `${to}-<stamp>.prompt.md`), prompt: previewPrompt,
+        provider: p.provider, apiBase: p.apiBase, apiKeyEnv: p.apiKeyEnv, maxOutputTokens: p.maxOutputTokens,
+        freehandMode: itemFreehandMode, contextWindow: itemContextWindow,
+        legThreshold: p.legThreshold, noLegReset: p.noLegReset,
+        verifyCmd: p.verifyCmd, maxVerifyRetries: p.maxVerifyRetries,
       });
-      return { to, harness: driver, command: formatSpawnCmd(t), reasoning: reasoningForIndex(reasonings, i) };
+      return {
+        to, harness: driver, command: formatSpawnCmd(t), reasoning: reasoningForIndex(reasonings, i),
+        ...(itemFreehandMode ? { freehandMode: itemFreehandMode } : {}),
+        ...(itemContextWindow !== undefined ? { contextWindow: itemContextWindow } : {}),
+      };
     });
     let coordinator = undefined;
     if (workerAutoMode === "auto") {
@@ -3252,7 +3354,18 @@ export async function handleApiLaunch(d, body) {
     const { to, id } = res.items[i];
     const driver = harnesses[i % harnesses.length];
     const itemReasoning = reasoningForIndex(reasonings, i);
-    const spawnOpts = { harness: driver, cmd: body && body.cmd ? String(body.cmd) : undefined, model: modelForIndex(models, i), reasoning: itemReasoning, auto, maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root, prompt: null };
+    const itemFreehandMode = freehandModes.length ? freehandModes[i % freehandModes.length] : undefined;
+    const itemContextWindow = contextWindows.length ? contextWindows[i % contextWindows.length] : undefined;
+    const itemPromptMode = p.promptMode || (driver === "freehand" ? "minimal" : undefined);
+    const spawnOpts = {
+      harness: driver, cmd: body && body.cmd ? String(body.cmd) : undefined, model: modelForIndex(models, i), reasoning: itemReasoning,
+      auto, maxTurns: p.maxTurns, allowTools: p.allowTools, cwd, root: d.root, prompt: null,
+      promptMode: itemPromptMode,
+      provider: p.provider, apiBase: p.apiBase, apiKeyEnv: p.apiKeyEnv, maxOutputTokens: p.maxOutputTokens,
+      freehandMode: itemFreehandMode, contextWindow: itemContextWindow,
+      legThreshold: p.legThreshold, noLegReset: p.noLegReset,
+      verifyCmd: p.verifyCmd, maxVerifyRetries: p.maxVerifyRetries,
+    };
     try {
       const r = bootWorker(d, spawnOpts, { to, id, from, workerAuto: workerAutoTarget, subject: p.subject, body: p.body.trim(), rev, logDir });
       workers.push({ name: to, pid: r.pid, replyId: id, log: r.logPath, driver, ...(itemReasoning ? { reasoning: itemReasoning } : {}) });

@@ -419,10 +419,139 @@ export function validateLaunchPlan(raw) {
   const coordMsg = reasoningTargetError(coordHarness, coordReasoning, coordModel);
   if (coordMsg && !errors.includes(coordMsg)) errors.push(coordMsg);
 
+  // ---- Freehand / promptMode options (v13+ parity with cmdSpawn) ----
+  const freehandModeRaw = r.freehandModes !== undefined ? r.freehandModes : r.freehandMode;
+  const freehandModes = (Array.isArray(freehandModeRaw)
+    ? freehandModeRaw
+    : (freehandModeRaw !== undefined && freehandModeRaw !== null && String(freehandModeRaw).trim() !== ""
+        ? String(freehandModeRaw).split(",")
+        : []))
+    .map((m) => String(m).trim().toLowerCase())
+    .filter(Boolean);
+  for (const m of freehandModes) {
+    if (m !== "pure" && m !== "assist" && m !== "guided") {
+      errors.push(`unknown --freehand-mode "${m}" (want pure|assist|guided)`);
+    }
+  }
+  const freehandMode = freehandModes.length > 0 ? freehandModes.join(",") : undefined;
+
+  const contextWindowRaw = r.contextWindows !== undefined ? r.contextWindows : r.contextWindow;
+  const contextWindows = [];
+  const cwItems = Array.isArray(contextWindowRaw)
+    ? contextWindowRaw
+    : (contextWindowRaw !== undefined && contextWindowRaw !== null && String(contextWindowRaw).trim() !== ""
+        ? String(contextWindowRaw).split(",")
+        : []);
+  for (const item of cwItems) {
+    const s = String(item).trim();
+    if (!s) continue;
+    const n = Number(s);
+    if (!Number.isInteger(n) || n <= 0) {
+      errors.push("--context-window must be a positive integer");
+    } else {
+      contextWindows.push(n);
+    }
+  }
+  const contextWindow = contextWindows.length > 0 ? contextWindows[0] : undefined;
+
+  let legThreshold;
+  if (r.legThreshold !== undefined && r.legThreshold !== null && String(r.legThreshold).trim() !== "") {
+    const n = Number(r.legThreshold);
+    if (!Number.isFinite(n) || n < 0.5 || n > 0.95) {
+      errors.push("--leg-threshold must be between 0.5 and 0.95");
+    } else {
+      legThreshold = n;
+    }
+  }
+  const noLegReset = !!r.noLegReset;
+
+  const verifyCmd = r.verifyCmd !== undefined && r.verifyCmd !== null && String(r.verifyCmd).trim() !== ""
+    ? String(r.verifyCmd).trim()
+    : undefined;
+  if (verifyCmd && !harnesses.includes("freehand")) {
+    warnings.push("--verify-cmd only applies to freehand lanes");
+  }
+
+  let maxVerifyRetries;
+  if (r.maxVerifyRetries !== undefined && r.maxVerifyRetries !== null && String(r.maxVerifyRetries).trim() !== "") {
+    const n = Number(r.maxVerifyRetries);
+    if (!Number.isInteger(n) || n < 0) {
+      errors.push("--max-verify-retries must be an integer >= 0");
+    } else {
+      maxVerifyRetries = n;
+    }
+  }
+
+  let maxOutputTokens;
+  if (r.maxOutputTokens !== undefined && r.maxOutputTokens !== null && String(r.maxOutputTokens).trim() !== "") {
+    const n = Number(r.maxOutputTokens);
+    if (!Number.isInteger(n) || n <= 0) {
+      errors.push("--max-output-tokens must be a positive integer");
+    } else {
+      maxOutputTokens = n;
+    }
+  }
+
+  let provider;
+  if (r.provider !== undefined && r.provider !== null && String(r.provider).trim() !== "") {
+    const p = String(r.provider).trim().toLowerCase();
+    if (p !== "openai" && p !== "anthropic") {
+      errors.push(`unknown --provider "${p}" (want openai|anthropic)`);
+    } else {
+      provider = p;
+    }
+  }
+
+  let apiKeyEnv;
+  if (r.apiKeyEnv !== undefined && r.apiKeyEnv !== null && String(r.apiKeyEnv).trim() !== "") {
+    const k = String(r.apiKeyEnv).trim();
+    if (/^sk-/i.test(k) || !/^[A-Z_][A-Z0-9_]*$/i.test(k)) {
+      errors.push("--api-key-env must be an environment variable name (e.g. OPENAI_API_KEY), never a raw key");
+    } else {
+      apiKeyEnv = k;
+    }
+  }
+
+  let apiBase;
+  if (r.apiBase !== undefined && r.apiBase !== null && String(r.apiBase).trim() !== "") {
+    const rawBase = String(r.apiBase).trim();
+    try {
+      const parsed = new URL(rawBase);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        errors.push("--api-base must use http:// or https://");
+      } else {
+        apiBase = rawBase;
+        const normProv = provider || "openai";
+        const defaultOrigin = normProv === "anthropic" ? "https://api.anthropic.com" : "https://api.openai.com";
+        if (parsed.origin !== defaultOrigin && !apiKeyEnv) {
+          errors.push(`refusing custom --api-base ${parsed.origin} without explicit --api-key-env`);
+        }
+      }
+    } catch {
+      errors.push(`invalid --api-base URL "${rawBase}"`);
+    }
+  }
+
+  let promptMode;
+  if (r.promptMode !== undefined && r.promptMode !== null && String(r.promptMode).trim() !== "") {
+    const pm = String(r.promptMode).trim().toLowerCase();
+    if (pm !== "standard" && pm !== "minimal") {
+      errors.push(`unknown --prompt-mode "${pm}" (want standard|minimal)`);
+    } else {
+      promptMode = pm;
+    }
+  }
+
   const plan = {
     harness, harnesses: harnesses.length > 0 ? harnesses : ["opencode"],
     model, models, reasoning, reasonings,
     workerAutoModel, workerAutoReasoning,
+    freehandMode, freehandModes,
+    contextWindow, contextWindows,
+    legThreshold, noLegReset,
+    verifyCmd, maxVerifyRetries,
+    maxOutputTokens, provider, apiBase, apiKeyEnv,
+    promptMode,
     body, count: Number.isInteger(count) && count > 0 ? count : 1,
     prefix: r.prefix === undefined ? undefined : String(r.prefix),
     to: r.to === undefined ? undefined : String(r.to),
