@@ -8,13 +8,26 @@ import {
   FREEHAND_SYSTEM_PROMPT,
   Meter,
   OUTPUT_SPILL_LIMIT,
+  RecoveryHintTracker,
   TranscriptManager,
+  archiveRelayLeg,
   buildSafeBashEnv,
+  buildSystemPrompt,
+  buildToolList,
   clampTimeoutS,
+  computeSpillLimit,
+  executeGuidedTool,
   resolveProviderCredentials,
   runBashTool,
   runFreehandLoop,
 } from "../bin/lib/freehand.js";
+import {
+  cbCtx,
+  cbFind,
+  cbPatch,
+  cbRead,
+  installHelperShims,
+} from "../bin/lib/freehand-helpers.js";
 import {
   KNOWN_HARNESS_DRIVERS,
   buildRespawnTarget,
@@ -241,6 +254,129 @@ try {
   } finally {
     server.close();
   }
+
+  // 11. System prompt & tool list per mode
+  assert.equal(buildSystemPrompt("pure"), FREEHAND_SYSTEM_PROMPT);
+  assert.ok(buildSystemPrompt("assist").includes("cb-read"));
+  assert.equal(buildToolList("pure").length, 1);
+  assert.equal(buildToolList("assist").length, 1);
+  assert.equal(buildToolList("guided").length, 4);
+
+  // 12. Window-proportional spill limit
+  assert.equal(computeSpillLimit(32000, "pure"), OUTPUT_SPILL_LIMIT);
+  assert.equal(computeSpillLimit(32000, "assist"), 19200);
+  assert.equal(computeSpillLimit(4000, "assist"), 4000);
+
+  // 13. freehand-helpers: cbRead, cbPatch (exact, ambiguous, fuzzy miss), cbFind
+  const helperDir = path.join(tmpRoot, "helpers");
+  fs.mkdirSync(helperDir, { recursive: true });
+  const sampleFile = path.join(helperDir, "app.js");
+  fs.writeFileSync(sampleFile, "line1\n  const x = 1;\nline3\n  const x = 1;\n", "utf8");
+  const readRes = cbRead({ file: "app.js", start: 1, end: 2, cwd: helperDir });
+  assert.equal(readRes.ok, true);
+  assert.ok(readRes.output.includes("1: line1"));
+  assert.ok(readRes.output.includes("2:   const x = 1;"));
+
+  const ambRes = cbPatch({ file: "app.js", oldText: "const x = 1;", newText: "const x = 2;", cwd: helperDir });
+  assert.equal(ambRes.ok, false);
+  assert.ok(ambRes.output.includes("ambiguous"));
+
+  const missRes = cbPatch({ file: "app.js", oldText: "const x = 1;\nline3\nNOPE", newText: "y", cwd: helperDir });
+  assert.equal(missRes.ok, false);
+  assert.ok(missRes.output.includes("Nearest match around lines"));
+
+  const okPatch = cbPatch({ file: "app.js", oldText: "line1\n  const x = 1;", newText: "line1\n  const x = 9;", cwd: helperDir });
+  assert.equal(okPatch.ok, true);
+
+  const findRes = cbFind({ pattern: "const x = 9", dir: ".", glob: "*.js", cwd: helperDir });
+  assert.equal(findRes.ok, true);
+  assert.equal(findRes.hits, 1);
+
+  // 14. cbCtx invariant-safe prune & shrink-outputs
+  const ctxPath = path.join(helperDir, "transcript.json");
+  fs.writeFileSync(ctxPath, JSON.stringify([
+    { role: "user", content: "start" },
+    { role: "assistant", content: null, tool_calls: [{ id: "tc1", type: "function", function: { name: "bash", arguments: "{}" } }] },
+    { role: "tool", tool_call_id: "tc1", content: "Z".repeat(3000) },
+  ]), "utf8");
+  const stats = cbCtx({ transcriptPath: ctxPath, action: "stats" });
+  assert.equal(stats.count, 3);
+  const shrunk = cbCtx({ transcriptPath: ctxPath, action: "shrink-outputs", arg: "500" });
+  assert.equal(shrunk.shrunk, 1);
+  const pruned = cbCtx({ transcriptPath: ctxPath, action: "prune", arg: "2-2" });
+  assert.equal(pruned.ok, true);
+  // Pruning the assistant tool_calls message must also drop the orphaned tool message
+  const afterPrune = JSON.parse(fs.readFileSync(ctxPath, "utf8"));
+  assert.equal(afterPrune.length, 1);
+  assert.equal(afterPrune[0].role, "user");
+
+  // 15. Executable shim installation
+  const shimDir = installHelperShims(path.join(tmpRoot, "shim-sess"));
+  assert.ok(fs.existsSync(path.join(shimDir, "cb-read")));
+  assert.ok(fs.existsSync(path.join(shimDir, "cb-patch")));
+  assert.ok(fs.existsSync(path.join(shimDir, "cb-find")));
+  assert.ok(fs.existsSync(path.join(shimDir, "cb-ctx")));
+
+  // 16. RecoveryHintTracker one-shot hints & reset
+  const tracker = new RecoveryHintTracker();
+  assert.equal(tracker.recordCommand("false", 1), null);
+  assert.equal(tracker.recordCommand("false", 1), null);
+  assert.ok(tracker.recordCommand("false", 1).includes("failed 3x"));
+  assert.equal(tracker.recordCommand("false", 1), null, "hint must fire only once per streak");
+  assert.equal(tracker.recordCommand("true", 0), null);
+  assert.equal(tracker.recordCommand("false", 1), null);
+
+  assert.equal(tracker.recordMalformed(true), null);
+  assert.ok(tracker.recordMalformed(true).includes("2 malformed calls"));
+  assert.ok(tracker.checkContext(50000, 64000).includes("78%"));
+  assert.equal(tracker.checkContext(51000, 64000), null);
+
+  // 17. Relay leg archiving
+  const legSess = path.join(tmpRoot, "leg-sess");
+  const legInfo = archiveRelayLeg({
+    sessionDir: legSess,
+    legNumber: 1,
+    transcriptMessages: [{ role: "user", content: "work" }],
+    brief: "Fix parser",
+    cwd: helperDir,
+  });
+  assert.ok(fs.existsSync(legInfo.legPath));
+  assert.ok(legInfo.seedPrompt.includes("Leg 2"));
+  assert.ok(legInfo.seedPrompt.includes("Fix parser"));
+
+  // 18. Guided tool argument validation
+  const badRead = executeGuidedTool("read_file", {}, helperDir);
+  assert.equal(badRead.ok, false);
+  assert.ok(badRead.output.includes("invalid read_file args"));
+
+  // 19. --verify-cmd stop gate (fails -> retry -> verify_failed)
+  let verifyTurn = 0;
+  const verifyFetch = async () => {
+    verifyTurn += 1;
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        choices: [{ message: { role: "assistant", content: "Done!" } }],
+        usage: { prompt_tokens: 20, completion_tokens: 5 },
+      }),
+    };
+  };
+  const vRes = await runFreehandLoop({
+    sessionDir: path.join(tmpRoot, "verify-sess"),
+    cwd: tmpRoot,
+    provider: "openai",
+    apiKeyEnv: "TEST_FREEHAND_KEY",
+    model: "mock-model",
+    prompt: "Do work",
+    freehandMode: "assist",
+    verifyCmd: "exit 1",
+    maxVerifyRetries: 1,
+    fetchImpl: verifyFetch,
+    env: { ...process.env, TEST_FREEHAND_KEY: "test-key" },
+  });
+  assert.equal(vRes.exitReason, "verify_failed");
+  assert.equal(vRes.meter.verifyAttempts, 2);
 
   console.log("crewbus.freehand: all checks passed");
 } finally {

@@ -761,7 +761,7 @@ function opencodeModelWithReasoning(model, reasoning) {
   return `${hash === -1 ? s : s.slice(0, hash)}#${String(reasoning)}`;
 }
 
-export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv, maxOutputTokens }) { // line 4114
+export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv, maxOutputTokens, freehandMode, contextWindow, legThreshold, noLegReset, verifyCmd, maxVerifyRetries }) { // line 4114
   const quoteFree = (s) => String(s).replace(/"/g, "'");
   if (harness === "freehand") {
     const freehandScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "freehand.js");
@@ -774,6 +774,12 @@ export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurn
     if (apiKeyEnv) fargs.push("--api-key-env", String(apiKeyEnv));
     if (maxOutputTokens !== undefined) fargs.push("--max-output-tokens", String(maxOutputTokens));
     if (maxTurns !== undefined) fargs.push("--max-turns", String(maxTurns));
+    if (freehandMode) fargs.push("--freehand-mode", String(freehandMode));
+    if (contextWindow !== undefined) fargs.push("--context-window", String(contextWindow));
+    if (legThreshold !== undefined) fargs.push("--leg-threshold", String(legThreshold));
+    if (noLegReset) fargs.push("--no-leg-reset");
+    if (verifyCmd) fargs.push("--verify-cmd", String(verifyCmd));
+    if (maxVerifyRetries !== undefined) fargs.push("--max-verify-retries", String(maxVerifyRetries));
     return { exe: process.execPath, args: fargs, shell: false, env: { FREEHAND_SESSION: sessionDir } };
   }
   const comboErr = reasoningTargetError(harness, reasoning, model);
@@ -1570,6 +1576,12 @@ function launchSnapshotSpec(spawnOpts, opts, meta) {
     budgetTokens,
     budgetMinutes,
     deadlineAt,
+    freehandMode: so.freehandMode,
+    contextWindow: so.contextWindow,
+    legThreshold: so.legThreshold,
+    noLegReset: so.noLegReset,
+    verifyCmd: so.verifyCmd,
+    maxVerifyRetries: so.maxVerifyRetries,
     keepEnv: !!so.keepEnv,
     allowEnv,
     quotaScope,

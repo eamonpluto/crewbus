@@ -3503,7 +3503,28 @@ if (workerAutoBudgetMinutesRaw !== undefined && !(workerAutoBudgetMinutes > 0)) 
   const provider = getFlag(args, "--provider");
   const apiBase = getFlag(args, "--api-base");
   const apiKeyEnv = getFlag(args, "--api-key-env");
-  const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")), promptMode, provider, apiBase, apiKeyEnv };
+  const freehandModeRaw = getFlag(args, "--freehand-mode");
+  const freehandModes = freehandModeRaw ? String(freehandModeRaw).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+  for (const m of freehandModes) {
+    if (m !== "pure" && m !== "assist" && m !== "guided") fail(`unknown --freehand-mode "${m}" (want pure|assist|guided)`);
+  }
+  const contextWindowRaw = getFlag(args, "--context-window");
+  const contextWindows = contextWindowRaw ? String(contextWindowRaw).split(",").map((s) => Number(s.trim())) : [];
+  for (const cw of contextWindows) {
+    if (!(cw > 0)) fail("--context-window must be a positive integer");
+  }
+  const legThresholdRaw = getFlag(args, "--leg-threshold");
+  const legThreshold = legThresholdRaw === undefined ? undefined : Number(legThresholdRaw);
+  if (legThreshold !== undefined && !(legThreshold >= 0.5 && legThreshold <= 0.95)) fail("--leg-threshold must be between 0.5 and 0.95");
+  const noLegReset = args.includes("--no-leg-reset");
+  const verifyCmd = getFlag(args, "--verify-cmd");
+  const maxVerifyRetriesRaw = getFlag(args, "--max-verify-retries");
+  const maxVerifyRetries = maxVerifyRetriesRaw === undefined ? undefined : Number(maxVerifyRetriesRaw);
+  if (maxVerifyRetries !== undefined && !(Number.isInteger(maxVerifyRetries) && maxVerifyRetries >= 0)) fail("--max-verify-retries must be an integer >= 0");
+  const maxOutputTokensRaw = getFlag(args, "--max-output-tokens");
+  const maxOutputTokens = maxOutputTokensRaw === undefined ? undefined : Number(maxOutputTokensRaw);
+  if (maxOutputTokens !== undefined && !(maxOutputTokens > 0)) fail("--max-output-tokens must be a positive integer");
+  const spawnOpts = { harness, model: models[0], models, reasoning: reasonings[0], reasonings, auto, maxTurns: maxTurnsNum, allowTools, cwd, root: d.root, prompt: null, keepEnv: args.includes("--keep-env"), allowEnv: parseAllowEnv(getFlag(args, "--allow-env")), promptMode, provider, apiBase, apiKeyEnv, freehandMode: freehandModes[0], contextWindow: contextWindows[0], legThreshold, noLegReset, verifyCmd, maxVerifyRetries, maxOutputTokens };
   if (dry) {
     // Preview only: nothing touches the board (ids below are illustrative).
     const previewBatch = !revive && recipients.length > 1 ? newId("batch") : undefined;
@@ -3512,7 +3533,9 @@ if (workerAutoBudgetMinutesRaw !== undefined && !(workerAutoBudgetMinutes > 0)) 
         const driver = harnesses[i % harnesses.length];
         const itemMaxTurns = maxTurnsNum !== undefined ? maxTurnsNum : ((driver === "claude" || driver === "grok" || driver === "qwen" || driver === "freehand") ? 50 : undefined);
         const itemPromptMode = promptMode || (driver === "freehand" ? "minimal" : undefined);
-        const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined, promptMode: itemPromptMode };
+        const itemFreehandMode = freehandModes.length ? freehandModes[i % freehandModes.length] : undefined;
+        const itemContextWindow = contextWindows.length ? contextWindows[i % contextWindows.length] : undefined;
+        const itemSpawnOpts = { ...spawnOpts, harness: driver, model: modelForIndex(models, i), reasoning: reasoningForIndex(reasonings, i), maxTurns: itemMaxTurns, allowTools: driver === "claude" ? allowTools : undefined, promptMode: itemPromptMode, freehandMode: itemFreehandMode, contextWindow: itemContextWindow };
         const previewPrompt = buildSpawnPrompt({ name: to, workerAuto: workerAutoTarget, subject, body: body.trim(), replyId: previewBatch || "msg-<id>", rev, cwd, root, crew: crewFor(to, workerAutoTarget), workbench: wbFor(to), promptMode: itemPromptMode });
         const t = buildSpawnTarget({ ...itemSpawnOpts, name: to, promptPath: `<logs>/${to}-<stamp>.prompt.md`, prompt: previewPrompt });
         const wtNote = worktreePrefix !== undefined ? ` worktree ../${to}-<stamp> (branch ${worktreePrefix}/${to}-<stamp>)` : branchPrefix !== undefined ? ` branch ${branchPrefix}/${to}-<stamp>` : "";
