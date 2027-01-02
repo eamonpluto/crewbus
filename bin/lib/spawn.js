@@ -761,7 +761,7 @@ function opencodeModelWithReasoning(model, reasoning) {
   return `${hash === -1 ? s : s.slice(0, hash)}#${String(reasoning)}`;
 }
 
-export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv }) { // line 4114
+export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv, maxOutputTokens }) { // line 4114
   const quoteFree = (s) => String(s).replace(/"/g, "'");
   if (harness === "freehand") {
     const freehandScript = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "freehand.js");
@@ -772,6 +772,7 @@ export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurn
     if (model) fargs.push("--model", String(model));
     if (apiBase) fargs.push("--api-base", String(apiBase));
     if (apiKeyEnv) fargs.push("--api-key-env", String(apiKeyEnv));
+    if (maxOutputTokens !== undefined) fargs.push("--max-output-tokens", String(maxOutputTokens));
     if (maxTurns !== undefined) fargs.push("--max-turns", String(maxTurns));
     return { exe: process.execPath, args: fargs, shell: false, env: { FREEHAND_SESSION: sessionDir } };
   }
@@ -920,9 +921,9 @@ export function buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurn
 // cannot combine with --resume), codex `exec <parent opts> resume <id>`
 // (parent options precede the subcommand), grok `-r`, agy `--conversation`,
 // cursor `--resume`, deepseek `--session-id`. File/stdin plumbing mirrors buildSpawnTarget.
-export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv }) { // respawn slice 2
+export function buildRespawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, sessionId, provider, apiBase, apiKeyEnv, maxOutputTokens }) { // respawn slice 2
   if (harness === "freehand") {
-    const base = buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, provider, apiBase, apiKeyEnv });
+    const base = buildSpawnTarget({ harness, cmd, model, reasoning, auto, maxTurns, allowTools, cwd, root, name, promptPath, prompt, provider, apiBase, apiKeyEnv, maxOutputTokens });
     return sessionId ? { ...base, args: [...base.args, "--resume"] } : base;
   }
   // No captured session id (the respawn --fresh fallback when a
@@ -1572,6 +1573,10 @@ function launchSnapshotSpec(spawnOpts, opts, meta) {
     keepEnv: !!so.keepEnv,
     allowEnv,
     quotaScope,
+    provider: so.provider,
+    apiBase: so.apiBase,
+    apiKeyEnv: so.apiKeyEnv,
+    maxOutputTokens: so.maxOutputTokens,
     cmd: so.cmd,
   };
   for (const k of Object.keys(spec)) if (spec[k] === undefined) delete spec[k];

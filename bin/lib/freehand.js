@@ -316,7 +316,7 @@ export function resolveProviderCredentials({ provider, apiBase, apiKeyEnv, env =
   return { provider: normProvider, apiBase: base, apiKeyEnv: keyEnv, apiKey, isNativeHost };
 }
 
-export async function callProvider({ provider, apiBase, apiKey, model, systemPrompt, messages, fetchImpl = fetch }) {
+export async function callProvider({ provider, apiBase, apiKey, model, systemPrompt, messages, maxOutputTokens = 8192, fetchImpl = fetch }) {
   if (provider === "anthropic") {
     const res = await fetchImpl(`${apiBase}/v1/messages`, {
       method: "POST",
@@ -327,7 +327,7 @@ export async function callProvider({ provider, apiBase, apiKey, model, systemPro
       },
       body: JSON.stringify({
         model,
-        max_tokens: 4096,
+        max_tokens: Number(maxOutputTokens) > 0 ? Number(maxOutputTokens) : 8192,
         system: systemPrompt,
         tools: [FREEHAND_BASH_TOOL],
         messages,
@@ -343,8 +343,13 @@ export async function callProvider({ provider, apiBase, apiKey, model, systemPro
     }
     const content = Array.isArray(json.content) ? json.content : [];
     const toolCalls = content
-      .filter((b) => b && b.type === "tool_use" && b.name === "bash")
-      .map((b) => ({ id: b.id, name: b.name, input: b.input || {} }));
+      .filter((b) => b && b.type === "tool_use")
+      .map((b) => ({
+        id: b.id,
+        name: b.name || "unknown",
+        input: b.input && typeof b.input === "object" ? b.input : {},
+        unknownTool: b.name !== "bash",
+      }));
     const assistantMessage = { role: "assistant", content };
     const usage = json.usage || {};
     return {
@@ -392,11 +397,25 @@ export async function callProvider({ provider, apiBase, apiKey, model, systemPro
   const msg = choice.message || { role: "assistant", content: "" };
   const rawCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
   const toolCalls = rawCalls
-    .filter((tc) => tc && tc.function && tc.function.name === "bash")
+    .filter((tc) => tc && tc.function)
     .map((tc) => {
+      const name = tc.function.name || "unknown";
       let input = {};
-      try { input = JSON.parse(tc.function.arguments || "{}"); } catch {}
-      return { id: tc.id || `call_${Date.now()}`, name: "bash", input };
+      let parseError = null;
+      if (name === "bash") {
+        try {
+          input = JSON.parse(tc.function.arguments || "{}");
+        } catch (err) {
+          parseError = err.message || "invalid JSON";
+        }
+      }
+      return {
+        id: tc.id || `call_${Date.now()}`,
+        name,
+        input,
+        unknownTool: name !== "bash",
+        parseError,
+      };
     });
   const usage = json.usage || {};
   const cachedTokens = (usage.prompt_tokens_details && usage.prompt_tokens_details.cached_tokens) || 0;
@@ -421,6 +440,7 @@ export async function runFreehandLoop({
   model,
   prompt,
   maxTurns = 50,
+  maxOutputTokens = 8192,
   resume = false,
   fetchImpl = fetch,
   env = process.env,
@@ -450,6 +470,7 @@ export async function runFreehandLoop({
         model: model || (creds.provider === "anthropic" ? "claude-sonnet-4-5" : "gpt-4.1"),
         systemPrompt: FREEHAND_SYSTEM_PROMPT,
         messages: transcript.messages,
+        maxOutputTokens,
         fetchImpl,
       });
     } catch (err) {
@@ -477,16 +498,23 @@ export async function runFreehandLoop({
     }
 
     for (const tc of resp.toolCalls) {
-      const result = await runBashTool({
-        command: tc.input.command || "",
-        timeout_s: tc.input.timeout_s,
-        cwd,
-        sessionDir,
-        callId: tc.id,
-        env,
-        extraScrub: [creds.apiKeyEnv],
-      });
-      const content = `[exit ${result.exitCode}]\n${result.output}\n${footer}`;
+      let content;
+      if (tc.unknownTool) {
+        content = `[harness] unknown tool "${tc.name}". Only bash(command, timeout_s?) is registered.\n${footer}`;
+      } else if (tc.parseError) {
+        content = `[harness] invalid JSON arguments for bash (${tc.parseError}). Pass {"command": "..."}.\n${footer}`;
+      } else {
+        const result = await runBashTool({
+          command: tc.input.command || "",
+          timeout_s: tc.input.timeout_s,
+          cwd,
+          sessionDir,
+          callId: tc.id,
+          env,
+          extraScrub: [creds.apiKeyEnv],
+        });
+        content = `[exit ${result.exitCode}]\n${result.output}\n${footer}`;
+      }
       if (creds.provider === "anthropic") {
         currentTurnAppends.push({
           role: "user",
@@ -546,6 +574,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     model: opts.model,
     prompt,
     maxTurns: opts.maxTurns ? Number(opts.maxTurns) : 50,
+    maxOutputTokens: opts.maxOutputTokens ? Number(opts.maxOutputTokens) : 8192,
     resume: !!opts.resume,
   })
     .then((res) => {
