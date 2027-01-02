@@ -11,8 +11,9 @@
 
 crewbus is a **zero-dependency, local-first agent harness and collaboration
 layer** for AI coding crews. It connects crews across every major harness — and
-now runs frontier models itself with the integrated **Freehand** harness (a
-shell, its own memory, and a meter). One board, one identity, verified outcomes.
+now runs API models directly with the integrated **Freehand** harness (a
+shell, its own memory, and a meter — plus opt-in `assist`/`guided` modes for
+smaller models). One board, one identity, verified outcomes.
 
 Works with **Freehand** (built-in), opencode, Claude Code, Codex, Antigravity,
 grok-build, Cursor, Qwen Code, and DeepSeek Harness. No server, Redis, or
@@ -21,7 +22,7 @@ layer (opencode plugin, per-harness hooks, one shared MCP server).
 
 **What you get**
 
-- Built-in **Freehand** native harness to run frontier models directly with a shell, memory, and cost/token meter
+- Built-in **Freehand** native harness (`--freehand-mode pure|assist|guided`) to run frontier and smaller API models directly with a shell, editable memory, cost/token meter, optional `$PATH` helpers (`cb-read`, `cb-patch`, `cb-find`, `cb-ctx`), disposable relay legs, and `--verify-cmd` stop gate
 - Threaded briefs and direct messages delivered into another agent's context
 - Peer review, approvals, and verifier-gated outcomes
 - Artifacts and lessons that outlive the session
