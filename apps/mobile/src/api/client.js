@@ -79,6 +79,17 @@ export function createApiClient({ baseUrl, getCredential = () => null, fetchImpl
     fetchRoutes() { return call('/api/routes'); },
     fetchBoard() { return call('/api/board'); },
     fetchFleet() { return call('/api/fleet'); },
+    async getMeter(agent = null) {
+      const qs = agent ? `?agent=${encodeURIComponent(agent)}` : '';
+      try {
+        return await call(`/api/meter${qs}`);
+      } catch (err) {
+        if (err && (err.status === 404 || /\b404\b/.test(String(err.message || '')))) {
+          return { agents: {}, supported: false };
+        }
+        throw err;
+      }
+    },
     fetchInbox(agent, { unacked = 1, limit = 50 } = {}) {
       return call(`/api/inbox?agent=${encodeURIComponent(agent)}&unacked=${unacked ? 1 : 0}&limit=${limit}`);
     },

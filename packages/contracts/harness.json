@@ -148,8 +148,8 @@
         "full": "host-enforced (scrubChildEnv + worktree)"
       },
       "reasoning": "provider-native model selection",
-      "spawnArgs": "bin/lib/freehand.js --session <dir> --prompt-file <brief> [--provider <openai|anthropic>] [--model <model>] [--api-base <url>] [--api-key-env <ENV>] [--max-turns <n>]",
-      "resumeArgs": "bin/lib/freehand.js --session <dir> --resume --prompt-file <catchup> [--provider <openai|anthropic>] [--model <model>] [--api-base <url>] [--api-key-env <ENV>] [--max-turns <n>]"
+      "spawnArgs": "bin/lib/freehand.js --session <dir> --prompt-file <brief> [--provider <openai|anthropic>] [--model <model>] [--api-base <url>] [--api-key-env <ENV>] [--freehand-mode <pure|assist|guided>] [--context-window <n>] [--leg-threshold <r>] [--no-leg-reset] [--verify-cmd <cmd>] [--max-verify-retries <n>] [--max-output-tokens <n>] [--max-turns <n>]",
+      "resumeArgs": "bin/lib/freehand.js --session <dir> --resume --prompt-file <catchup> [--provider <openai|anthropic>] [--model <model>] [--api-base <url>] [--api-key-env <ENV>] [--freehand-mode <pure|assist|guided>] [--context-window <n>] [--leg-threshold <r>] [--no-leg-reset] [--verify-cmd <cmd>] [--max-verify-retries <n>] [--max-output-tokens <n>] [--max-turns <n>]"
     }
   ]
 }

@@ -17,6 +17,10 @@ import { IconLaunch } from '../components/Icons.jsx';
 import { ROUTES } from '../navigation/routes.js';
 
 const PERMS = ['supervised', 'autoEdits', 'auto', 'full'];
+const REASONING_LEVELS = ['default', 'low', 'medium', 'high', 'xhigh', 'max', 'none'];
+const FREEHAND_MODES = ['pure', 'assist', 'guided'];
+const FREEHAND_PROVIDERS = ['default', 'openai', 'anthropic'];
+const PROMPT_MODES = ['auto', 'minimal', 'standard'];
 
 // Canonical model catalog per harness matching crewbus web (HARNESS_MODELS).
 // Serves as immediate offline catalog and fallback while dynamic discovery enriches it.
@@ -262,6 +266,19 @@ export function LaunchScreen({ ctx, navigation, route }) {
   const [count, setCount] = React.useState(1);
   const [brief, setBrief] = React.useState('');
   const [permission, setPermission] = React.useState('supervised');
+  const [reasoning, setReasoning] = React.useState('default');
+  const [freehandMode, setFreehandMode] = React.useState('pure');
+  const [contextWindow, setContextWindow] = React.useState('');
+  const [verifyCmd, setVerifyCmd] = React.useState('');
+  const [showAdvanced, setShowAdvanced] = React.useState(false);
+  const [provider, setProvider] = React.useState('default');
+  const [apiBase, setApiBase] = React.useState('');
+  const [apiKeyEnv, setApiKeyEnv] = React.useState('');
+  const [maxOutputTokens, setMaxOutputTokens] = React.useState('');
+  const [legThreshold, setLegThreshold] = React.useState('');
+  const [noLegReset, setNoLegReset] = React.useState(false);
+  const [maxVerifyRetries, setMaxVerifyRetries] = React.useState('');
+  const [promptMode, setPromptMode] = React.useState('auto');
   const [launching, setLaunching] = React.useState(false);
   const [status, setStatus] = React.useState('Configure launch.');
 
@@ -327,23 +344,48 @@ export function LaunchScreen({ ctx, navigation, route }) {
 
   const doLaunch = async () => {
     if (!brief.trim() || launching) return;
+    const isFreehandSelected = selectedHarnesses.includes('freehand');
+    const trimmedKeyEnv = apiKeyEnv.trim();
+    if (isFreehandSelected && trimmedKeyEnv && /^sk-/i.test(trimmedKeyEnv)) {
+      setStatus('apiKeyEnv must be an env var name (e.g. OPENAI_API_KEY), never a raw key.');
+      return;
+    }
     setLaunching(true);
     setStatus('Launching agents…');
     try {
       const api = currentApi();
       const effectiveModel = model === '__custom__' ? customModel.trim() : model;
-      const res = await api.launch({
+      const payload = {
         from: 'mobile',
         token: '',
         harness: selectedHarnesses.join(','),
         harnesses: selectedHarnesses,
-        model: effectiveModel || undefined,
         count: Math.max(count, selectedHarnesses.length),
         body: brief,
         permission,
         dryRun: false,
-        cwd: cwd.trim() || undefined,
-      });
+      };
+      if (effectiveModel) payload.model = effectiveModel;
+      if (cwd.trim()) payload.cwd = cwd.trim();
+      if (reasoning && reasoning !== 'default') payload.reasoning = reasoning;
+      if (isFreehandSelected) {
+        if (freehandMode && freehandMode !== 'pure') payload.freehandMode = freehandMode;
+        const cw = Number(contextWindow.trim());
+        if (contextWindow.trim() && cw > 0) payload.contextWindow = cw;
+        if (verifyCmd.trim()) payload.verifyCmd = verifyCmd.trim();
+        if (provider && provider !== 'default') payload.provider = provider;
+        if (apiBase.trim()) payload.apiBase = apiBase.trim();
+        if (trimmedKeyEnv) payload.apiKeyEnv = trimmedKeyEnv;
+        const mot = Number(maxOutputTokens.trim());
+        if (maxOutputTokens.trim() && mot > 0) payload.maxOutputTokens = mot;
+        const lt = Number(legThreshold.trim());
+        if (legThreshold.trim() && lt >= 0.5 && lt <= 0.95) payload.legThreshold = lt;
+        if (noLegReset) payload.noLegReset = true;
+        const mvr = Number(maxVerifyRetries.trim());
+        if (maxVerifyRetries.trim() && Number.isInteger(mvr) && mvr >= 0) payload.maxVerifyRetries = mvr;
+        if (promptMode && promptMode !== 'auto') payload.promptMode = promptMode;
+      }
+      const res = await api.launch(payload);
       if (api.setWorkspace && cwd.trim()) {
         api.setWorkspace(cwd.trim()).catch(() => null);
       }
@@ -469,6 +511,165 @@ export function LaunchScreen({ ctx, navigation, route }) {
               autoCapitalize="none"
               autoCorrect={false}
             />
+          </View>
+        ) : null}
+
+        <Text style={styles.sectionLabel}>Reasoning</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {REASONING_LEVELS.map((r) => (
+              <TouchableOpacity
+                key={r}
+                style={[styles.permChip, reasoning === r && styles.permChipSel]}
+                onPress={() => setReasoning(r)}
+              >
+                <Text style={[styles.permText, reasoning === r && styles.permTextSel]}>
+                  {r}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </ScrollView>
+
+        {selectedHarnesses.includes('freehand') ? (
+          <View style={{ gap: 8, marginTop: 4 }}>
+            <Text style={styles.sectionLabel}>Freehand Options</Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {FREEHAND_MODES.map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.modelChip, freehandMode === m && styles.modelChipSel]}
+                  onPress={() => setFreehandMode(m)}
+                >
+                  <Text style={[styles.modelText, freehandMode === m && styles.modelTextSel]}>
+                    {m}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.subLabel}>Context Window</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={contextWindow}
+                  onChangeText={setContextWindow}
+                  placeholder="32768"
+                  placeholderTextColor={T.textSubtle}
+                  keyboardType="numeric"
+                />
+              </View>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={styles.subLabel}>Verify Command</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={verifyCmd}
+                  onChangeText={setVerifyCmd}
+                  placeholder="npm test"
+                  placeholderTextColor={T.textSubtle}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+            </View>
+            <TouchableOpacity onPress={() => setShowAdvanced((v) => !v)}>
+              <Text style={styles.subLabel}>
+                {showAdvanced ? '▾ Hide Advanced Freehand Options' : '▸ Advanced Freehand Options'}
+              </Text>
+            </TouchableOpacity>
+            {showAdvanced ? (
+              <View style={{ gap: 6 }}>
+                <Text style={styles.subLabel}>Provider</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {FREEHAND_PROVIDERS.map((p) => (
+                    <TouchableOpacity
+                      key={p}
+                      style={[styles.permChip, provider === p && styles.permChipSel]}
+                      onPress={() => setProvider(p)}
+                    >
+                      <Text style={[styles.permText, provider === p && styles.permTextSel]}>{p}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.subLabel}>API Base URL (optional)</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={apiBase}
+                  onChangeText={setApiBase}
+                  placeholder="https://api.openai.com"
+                  placeholderTextColor={T.textSubtle}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <Text style={styles.subLabel}>API Key Env Var Name (never a raw key)</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={apiKeyEnv}
+                  onChangeText={setApiKeyEnv}
+                  placeholder="OPENAI_API_KEY"
+                  placeholderTextColor={T.textSubtle}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.subLabel}>Max Output Tokens</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={maxOutputTokens}
+                      onChangeText={setMaxOutputTokens}
+                      placeholder="8192"
+                      placeholderTextColor={T.textSubtle}
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.subLabel}>Leg Threshold</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={legThreshold}
+                      onChangeText={setLegThreshold}
+                      placeholder="0.85"
+                      placeholderTextColor={T.textSubtle}
+                      keyboardType="decimal-pad"
+                    />
+                  </View>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.subLabel}>Max Verify Retries</Text>
+                    <TextInput
+                      style={styles.textInput}
+                      value={maxVerifyRetries}
+                      onChangeText={setMaxVerifyRetries}
+                      placeholder="2"
+                      placeholderTextColor={T.textSubtle}
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.permChip, noLegReset && styles.permChipSel, { marginTop: 18 }]}
+                    onPress={() => setNoLegReset((v) => !v)}
+                  >
+                    <Text style={[styles.permText, noLegReset && styles.permTextSel]}>
+                      {noLegReset ? '✓ noLegReset' : 'noLegReset'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.subLabel}>Prompt Mode</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {PROMPT_MODES.map((pm) => (
+                    <TouchableOpacity
+                      key={pm}
+                      style={[styles.permChip, promptMode === pm && styles.permChipSel]}
+                      onPress={() => setPromptMode(pm)}
+                    >
+                      <Text style={[styles.permText, promptMode === pm && styles.permTextSel]}>{pm}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            ) : null}
           </View>
         ) : null}
 

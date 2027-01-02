@@ -6,7 +6,7 @@
   "note": "Same validation as CLI launch wizard. Thin over bootWorker (local) or remoteSpawn (per relay). dryRun previews exact commands without booting.",
   "request": {
     "required": ["harness", "body"],
-    "optional": ["board", "count", "prefix", "to", "subject", "priority", "model", "models", "workerAutoModel", "reasoning", "reasonings", "workerAutoReasoning", "maxTurns", "allowTools", "permission", "isolate", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "timeout", "target", "dryRun"],
+    "optional": ["board", "count", "prefix", "to", "subject", "priority", "model", "models", "workerAutoModel", "reasoning", "reasonings", "workerAutoReasoning", "maxTurns", "allowTools", "permission", "isolate", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "timeout", "target", "dryRun", "promptMode", "provider", "apiBase", "apiKeyEnv", "freehandMode", "freehandModes", "contextWindow", "contextWindows", "legThreshold", "noLegReset", "verifyCmd", "maxVerifyRetries", "maxOutputTokens"],
     "defaults": { "count": 1, "permission": "supervised", "lifetime": "oneshot", "target": "local", "dryRun": false },
     "constraints": {
       "harness": "one of harness.json drivers",
@@ -18,6 +18,17 @@
       "model": "single model or comma list cycled per worker (max 100 chars each)",
       "reasoning": "single level or comma list cycled per worker (max 100 chars each); unset omits all harness reasoning flags/settings so defaults apply",
       "workerAutoReasoning": "one reasoning level for the coordinator lane (overrides first worker reasoning)",
+      "freehandMode": "pure|assist|guided (or comma list via freehandModes)",
+      "contextWindow": "positive integer tokens (or comma list via contextWindows)",
+      "legThreshold": "number between 0.5 and 0.95 (default 0.85)",
+      "noLegReset": "boolean; disables automatic relay-leg rollover",
+      "verifyCmd": "host-side stop gate command string",
+      "maxVerifyRetries": "integer >= 0 (default 2)",
+      "maxOutputTokens": "positive integer (default 8192)",
+      "provider": "openai|anthropic (or OpenAI-compatible with apiBase)",
+      "apiBase": "custom OpenAI-compatible endpoint URL",
+      "apiKeyEnv": "environment variable name only (never raw API key values)",
+      "promptMode": "auto|minimal|standard",
       "target": "local | {relays:[{url,weight}]}"
     },
     "permissionMapping": {

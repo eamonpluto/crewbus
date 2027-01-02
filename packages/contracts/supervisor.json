@@ -18,11 +18,11 @@
       "quotaResetGraceMs"
     ],
     "workerAutoSpec": {
-      "fields": ["harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "keepEnv", "allowEnv", "budgetTokens", "budgetMinutes", "deadlineAt", "lifetime", "cmd"],
+      "fields": ["harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "keepEnv", "allowEnv", "budgetTokens", "budgetMinutes", "deadlineAt", "lifetime", "cmd", "provider", "apiBase", "apiKeyEnv", "maxOutputTokens", "freehandMode", "contextWindow", "legThreshold", "noLegReset", "verifyCmd", "maxVerifyRetries"],
       "nullable": true
     },
     "workerSpec": {
-      "fields": ["name", "briefId", "desired", "harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "deadlineAt", "keepEnv", "allowEnv", "promptPath", "originalLogPath"]
+      "fields": ["name", "briefId", "desired", "harness", "model", "reasoning", "quotaScope", "auto", "maxTurns", "allowTools", "cwd", "worktree", "branch", "lifetime", "budgetTokens", "budgetMinutes", "deadlineAt", "keepEnv", "allowEnv", "promptPath", "originalLogPath", "provider", "apiBase", "apiKeyEnv", "maxOutputTokens", "freehandMode", "contextWindow", "legThreshold", "noLegReset", "verifyCmd", "maxVerifyRetries"]
     },
     "resolution": { "fields": ["at", "by", "reason", "summary"], "nullable": true },
     "quotaScopePattern": "^[a-z0-9._:-]{1,64}$"
